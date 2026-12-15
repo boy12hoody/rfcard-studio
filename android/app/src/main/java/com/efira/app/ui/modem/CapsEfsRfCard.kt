@@ -75,6 +75,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var lookError by remember { mutableStateOf<String?>(null) }
     var targetsText by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")) }
     var ulCa by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_UL_CA) }
+    var lowerMimo by rememberSaveable { mutableStateOf(false) }
     var read by remember { mutableStateOf<RfCardRead?>(null) }
     var donor by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
@@ -113,7 +114,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         val paths = if (withDonors) listed.values else listOf(basePath)
         val mbns = RfCardPhone.read(paths)
         val base = mbns.getValue(basePath)
-        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem, ulCa) else null
+        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem, ulCa, lowerMimo) else null
         return RfCardRead(active, base, choice)
     }
 
@@ -164,6 +165,11 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         if (notTargets.isNotEmpty()) Problem(stringResource(R.string.efs_rfcard_bad_targets, notTargets.joinToString(", ")))
         SwitchRow(stringResource(R.string.efs_rfcard_ul_ca), stringResource(R.string.efs_rfcard_ul_ca_hint), ulCa, enabled = !building) {
             ulCa = it
+            read = null
+            donor = null
+        }
+        SwitchRow(stringResource(R.string.efs_rfcard_lower_mimo), stringResource(R.string.efs_rfcard_lower_mimo_hint), lowerMimo, enabled = !building) {
+            lowerMimo = it
             read = null
             donor = null
         }
@@ -301,6 +307,9 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
         if (summary.ulCaRecords > 0) {
             Line(stringResource(R.string.efs_rfcard_ul_ca_line), stringResource(R.string.efs_rfcard_ul_ca_value, summary.ulCaRecords, summary.ulCaRouteRows))
         }
+        if (summary.loweredRecords > 0) {
+            Line(stringResource(R.string.efs_rfcard_lowered_line), summary.loweredRecords.toString())
+        }
         if (summary.resourcesAppended > 0) {
             Line(stringResource(R.string.efs_rfcard_resources), stringResource(R.string.efs_rfcard_arrow, summary.resourcesBefore, summary.resourcesAfter))
         }
@@ -321,7 +330,8 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
             )
             for (variant in variants) {
                 Text(
-                    "${variant.rrcExpression} · ${variant.routeStatus}",
+                    "${variant.rrcExpression} · ${variant.routeStatus}" +
+                        if (variant.loweredBands.isEmpty()) "" else " · " + stringResource(R.string.efs_rfcard_lowered_variant, variant.loweredBands.joinToString(", ") { "B$it" }),
                     style = AppType.monoXs, color = colors.mutedForeground, modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp),
                 )
             }

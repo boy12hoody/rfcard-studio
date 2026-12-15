@@ -77,6 +77,7 @@ class RfCardGeneratorTest {
         assertEquals(expected.getInt("route_rows_reused_from_base"), summary.routeRowsReusedFromBase)
         assertEquals(expected.getInt("route_rows_reused_from_added"), summary.routeRowsReusedFromAdded)
         assertEquals(expected.getInt("target_records"), summary.targetRecords)
+        assertEquals(expected.optInt("lowered_records", 0), summary.loweredRecords)
         assertEquals(expected.getInt("ul_ca_records"), summary.ulCaRecords)
         assertEquals(expected.getInt("ul_ca_route_rows"), summary.ulCaRouteRows)
         assertEquals(expected.getInt("raw_size"), summary.rawSize)
@@ -118,6 +119,8 @@ class RfCardGeneratorTest {
                 assertEquals(where, w.getInt("donor_row"), g.donorRow)
                 assertEquals(where, w.getInt("final_row"), g.finalRow)
                 assertEquals(where, w.getString("route_status"), g.routeStatus)
+                val lowered = w.optJSONArray("lowered_bands")
+                assertEquals(where, if (lowered == null) emptyList() else (0 until lowered.length()).map { lowered.getInt(it) }, g.loweredBands)
                 val ids = w.getJSONArray("final_route_ids")
                 assertEquals(where, (0 until ids.length()).map { ids.getString(it) }, g.finalRouteIds.map { "0x%04X".format(it) })
             }
@@ -302,6 +305,83 @@ class RfCardGeneratorTest {
         // No built row pairs B7 with anything but what stock 0542 pairs it with: B7 is in none of them.
         assertTrue(result.summary!!.targets.keys.none { "7A" in it })
         assertTrue(build().summary!!.targets.keys.none { "7A" in it })
+    }
+
+    // ---- Lowered MIMO (res_twca_routes.py --lower-mimo) ----
+
+    @Test
+    fun loweredMimoMatchesPythonByteForByte() {
+        val result = RfCardGenerator.generate(card("0542"), card("0550"), all, ulCa = true, lowerMimo = true)
+        assertArrayEquals(fixture("expected/0542_0_res_lowered.dat"), result.efsRes!!)
+        assertEquals("159f2ed3e4468b8a1848e0c2f17b63f88979fa405e86606b8b17ebbdec211d79", sha256Hex(result.efsRes!!))
+        assertSummary("expected/summary_lowered.json", result)
+        assertEquals(160, result.summary!!.lteAfter)
+        assertEquals(14, result.summary!!.loweredRecords)
+        assertEquals(listOf("7A-7A-3A-3A-1A", "7A-3C-1A"), result.unbuiltTargets)
+    }
+
+    @Test
+    fun loweredMimoWithDonor0850MatchesPython() {
+        val result = RfCardGenerator.generate(card("0542"), fixture("mbn-all/rf_config_0850_0_0.mbn"), all, ulCa = true, lowerMimo = true)
+        assertArrayEquals(fixture("expected/0542_0_res_lowered_0850.dat"), result.efsRes!!)
+        assertEquals("92cdf39b6cbc93dcd6949f96a0dde74f55b0abaa1f9c60cafff79fabbc81e06d", sha256Hex(result.efsRes!!))
+        assertSummary("expected/summary_lowered_0850.json", result)
+        assertEquals(172, result.summary!!.lteAfter)
+        assertEquals(10, result.summary!!.loweredRecords)
+    }
+
+    @Test
+    fun aLoweredB7RowUsesOnlyThePairingsStock0542Has() {
+        // Stock 0542 routes B7 four ways: B7 56/59 (+TX 61) with B3 41/43 or B1 21/23, and B7 55/58 with B3 42/44
+        // (+TX 46) or B1 22/24 (+TX 28). The switch on the first antenna (cmn device 61 port 10) is at 0b for B7 and
+        // 00 or 03 for B1/B3, so they cannot share it. Every built row with B7 must be one of these, plus low bands,
+        // and no resource may carry a value other than 0 after a sig_path (0542 never does; the donors use 1 and 2).
+        for (donor in listOf(card("0550"), fixture("mbn-all/rf_config_0850_0_0.mbn"))) {
+            val result = RfCardGenerator.generate(card("0542"), donor, all, ulCa = true, lowerMimo = true)
+            val raw = result.raw!!
+            val tables = routeNodeTables(raw)
+            val resources = lteResources(raw)
+            val rows = routeFields(raw)
+            val allowed = setOf(
+                setOf(56, 59) to setOf(41, 43), setOf(56, 59) to setOf(21, 23),
+                setOf(55, 58) to setOf(42, 44), setOf(55, 58) to setOf(22, 24),
+            )
+            var b7Rows = 0
+            for ((target, variants) in result.summary!!.targets) {
+                for (v in variants) {
+                    val parts = rows.getValue(v.donorField)[v.finalRow].dropLast(1).map { id ->
+                        val (a, b) = tables.mappings[id]
+                        descriptorBand(tables.descriptors[a]) to resources[b]
+                    }
+                    val b7 = parts.filter { it.first == 7 }.map { (2 until 10 step 2).map { k -> it.second[k] }.filter { p -> p != 255 }.toSet() }.toSet()
+                    if (b7.isEmpty()) continue
+                    b7Rows++
+                    assertEquals("$target: one B7 path set per row", 1, b7.size)
+                    for ((band, values) in parts) {
+                        if (band == 7 || band in LOW_BANDS) continue
+                        val rx = (2 until 10 step 2).map { values[it] }.filter { it != 255 }.toSet()
+                        assertTrue("$target: B7 ${b7.first()} with B$band $rx", (b7.first() to rx) in allowed)
+                    }
+                }
+            }
+            assertTrue(b7Rows > 0)
+            assertTrue(resources.all { values -> (3 until 14 step 2).all { values[it] == 0 || values[it] == 255 } })
+        }
+    }
+
+    @Test
+    fun aUlCaSubVariantIsNeverLowered() {
+        val result = RfCardGenerator.generate(card("0542"), card("0550"), all, ulCa = true, lowerMimo = true)
+        val lowered = result.summary!!.targets.values.flatten().filter { it.loweredBands.isNotEmpty() }
+        assertTrue(lowered.isNotEmpty())
+        // One UL band in every lowered record: ";A[" once in its expression.
+        assertTrue(lowered.all { it.rrcExpression.split(";A[").size == 2 })
+    }
+
+    @Test
+    fun withoutLoweredMimoNothingChanges() {
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(RfCardGenerator.generate(card("0542"), card("0550"), all, ulCa = true, lowerMimo = false).efsRes!!))
+        assertEquals(0, build().summary!!.loweredRecords)
     }
 
     @Test

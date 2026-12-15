@@ -39,6 +39,7 @@ object RfCardDonor {
         scan: ByteArray? = null,
         scanError: String? = null,
         ulCa: Boolean = false,
+        lowerMimo: Boolean = false,
     ): Choice {
         var scanProblem: String? = null
         val phone = if (scan == null) {
@@ -53,7 +54,7 @@ object RfCardDonor {
             }
         }
         val tried = candidates.filterKeys { it != baseCard }.toSortedMap().map { (card, mbn) ->
-            val result = RfCardGenerator.generate(base, mbn, targets, ulCa)
+            val result = RfCardGenerator.generate(base, mbn, targets, ulCa, lowerMimo)
             var problem: String? = null
             val rffe = phone?.let {
                 try {

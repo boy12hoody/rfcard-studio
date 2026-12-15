@@ -72,6 +72,8 @@ object RfCardGenerator {
         /** "added", "existing_base" (the base already had this route) or "reused_added". */
         val routeStatus: String,
         val finalRouteIds: List<Int>,
+        /** Bands taken at 2RX where the donor's sub-variant has 4RX ([generate]'s lowerMimo); empty otherwise. */
+        val loweredBands: List<Int> = emptyList(),
     )
 
     /**
@@ -116,6 +118,8 @@ object RfCardGenerator {
         /** Field 5.31 LTE resources before and after (summary "lte_resources_before" / "_after"). */
         val resourcesBefore: Int = 0,
         val resourcesAfter: Int = 0,
+        /** Sub-variants built with lowered MIMO: RRC records made here, not the donor's (summary "lowered_records"). */
+        val loweredRecords: Int = 0,
     ) {
         val descriptorsAppended: Int get() = descriptorsAfter - descriptorsBefore
         val mappingsAppended: Int get() = mappingsAfter - mappingsBefore
@@ -151,8 +155,44 @@ object RfCardGenerator {
         records: List<RejectedRecord> = emptyList(),
     ) = Result(targets, missing, records, reasons, null, null, null, null)
 
-    /** The matched donor row of a [TargetMatch] and the base resources picked for it. */
-    private class Planned(val match: TargetMatch, val picks: List<ResourcePick>)
+    /**
+     * The matched donor row of a [TargetMatch] and the base resources picked for it. [record], [expression] and
+     * [descriptors] are the donor's, or the lowered sub-variant's when [loweredBands] is not empty.
+     */
+    private class Planned(
+        val match: TargetMatch,
+        val picks: List<ResourcePick>,
+        val record: ByteKey,
+        val expression: String,
+        val descriptors: List<ByteKey>,
+        val loweredBands: List<Int>,
+    )
+
+    /** RRC dl_ant at 4 layers → the same class at 2 (res_twca_routes.py LOWER_ANTENNAS): class A 3 → 2, class C 8 → 6. */
+    private val LOWER_ANTENNAS = mapOf(3 to 2, 8 to 6)
+
+    /**
+     * The RRC record with the [lowered] row components at 2 layers, and the row's descriptors with those at 2RX
+     * (res_twca_routes.py lower_record). A row component is matched to its record component by signature. Records of
+     * one combo that differ in MIMO differ in the dl_ant bytes only (checked on cards 0542, 0550, 0850), and a 2RX
+     * descriptor is its 4RX twin with byte 2 = 0x12. Null when a lowered component has no 2-layer form.
+     */
+    internal fun lowerRecord(record: ByteArray, rowDescriptors: List<ByteKey>, lowered: List<Int>): Pair<ByteArray, List<ByteKey>>? {
+        val parts = components(record)
+        val used = HashSet<Int>()
+        val out = record.copyOf()
+        val descriptors = rowDescriptors.toMutableList()
+        for (i in lowered) {
+            val signature = descriptorSignature(descriptors[i].bytes)
+            val j = parts.indices.firstOrNull { j ->
+                j !in used && parts[j].dlAnt in LOWER_ANTENNAS && runCatching { componentSignature(parts[j]) }.getOrNull() == signature
+            } ?: return null
+            used.add(j)
+            out[2 + 8 * j + 3] = LOWER_ANTENNAS.getValue(parts[j].dlAnt).toByte()
+            descriptors[i] = ByteKey(descriptors[i].bytes.copyOf().also { it[2] = 0x12 })
+        }
+        return out to descriptors
+    }
 
     /**
      * Builds the new RES of [baseMbn] with [targets] taken from [donorMbn] (res_twca_routes.py main). A sub-variant
@@ -162,7 +202,13 @@ object RfCardGenerator {
      * content; the internal consistency checks of res_twca_routes.py still throw [IllegalStateException]: they mean
      * the port itself went wrong.
      */
-    fun generate(baseMbn: ByteArray, donorMbn: ByteArray, targets: List<String> = DEFAULT_TARGETS, ulCa: Boolean = DEFAULT_UL_CA): Result {
+    fun generate(
+        baseMbn: ByteArray,
+        donorMbn: ByteArray,
+        targets: List<String> = DEFAULT_TARGETS,
+        ulCa: Boolean = DEFAULT_UL_CA,
+        lowerMimo: Boolean = false,
+    ): Result {
         val base: CardRes
         val donorRaw: ByteArray
         val donor: RouteIndex
@@ -202,6 +248,9 @@ object RfCardGenerator {
 
         // A sub-variant (RRC record) goes in only when every one of its donor rows matched and translated.
         val dropped = LinkedHashMap<ByteKey, RejectedRecord>()
+        val loweredRecords = HashSet<ByteKey>()
+        val donorRecordSet = rrcRecords(donorRaw).toSet()
+        val baseRecordSet = base.records.toSet()
         val plannedAll = ArrayList<Planned?>()
         for (match in allMatches) {
             if (match.status != MatchStatus.UNIQUE && match.status != MatchStatus.UL_CA) {
@@ -209,11 +258,36 @@ object RfCardGenerator {
                 plannedAll.add(null)
                 continue
             }
-            val translation = translator.translate(donor.rows.getValue(match.field)[match.donorRow!!])
-            if (translation.picks == null) {
-                dropped.putIfAbsent(match.record, RejectedRecord(match.target, match.recordIndex, match.expression, null, match.hits, translation.reason!!))
+            val donorRow = donor.rows.getValue(match.field)[match.donorRow!!]
+            var descriptors = donorRow.dropLast(1).map { donor.descriptors[donor.mappings[it].first] }
+            val translation = translator.translate(donorRow)
+            var picks = translation.picks
+            var reason = translation.reason
+            var record = match.record
+            var expression = match.expression
+            var loweredBands = emptyList<Int>()
+            // res_twca_routes.py --lower-mimo. A UL CA sub-variant is never lowered: its two TX paths would have to be
+            // checked against each other.
+            if (picks == null && lowerMimo && match.status == MatchStatus.UNIQUE) {
+                val found = translator.lower(donorRow)
+                val made = found?.let { lowerRecord(match.record.bytes, descriptors, it.components) }
+                if (found != null && made != null) {
+                    record = ByteKey(made.first)
+                    descriptors = made.second
+                    loweredBands = found.components.map { descriptorBand(descriptors[it]) }
+                    expression = lteExpression(made.first)
+                    if (record in loweredRecords || record in donorRecordSet || record in baseRecordSet) {
+                        reason = "lowered to a sub-variant that is already there"
+                    } else {
+                        loweredRecords.add(record)
+                        picks = found.picks
+                    }
+                }
             }
-            plannedAll.add(translation.picks?.let { Planned(match, it) })
+            if (picks == null) {
+                dropped.putIfAbsent(match.record, RejectedRecord(match.target, match.recordIndex, expression, null, match.hits, reason!!))
+            }
+            plannedAll.add(picks?.let { Planned(match, it, record, expression, descriptors, loweredBands) })
         }
         val planned = plannedAll.filterNotNull().filter { it.match.record !in dropped }
         val found = allMatches.map { it.target }.toSet()
@@ -263,7 +337,7 @@ object RfCardGenerator {
                     (resources.size - 1).also { resourceLookup[pick.values] = it }
                 }
             }
-            val parts = donorRow.dropLast(1).zip(picked).map { (routeId, b) -> donor.descriptors[donor.mappings[routeId].first] to b }
+            val parts = plan.descriptors.zip(picked)
             val expected = ResourceRow(parts.map { (d, b) -> d to resources[b] }, donorRow.last())
             expectedOf[m] = expected
             val key = number to expected
@@ -357,7 +431,7 @@ object RfCardGenerator {
 
         val baseRecords = base.records
         // A UL CA record has one match per route row; the RRC record itself goes in once.
-        val addedRecords = matches.map { it.record }.distinct()
+        val addedRecords = planned.map { it.record }.distinct()
         if (addedRecords.toSet().intersect(baseRecords.toSet()).isNotEmpty()) {
             return rejected(targets, listOf("a donor RRC record already exists in base"))
         }
@@ -418,12 +492,13 @@ object RfCardGenerator {
         check(rebuilt.data!!.contentEquals(dat)) { "MCFG segment validation failed" }
 
         val targetSummary = LinkedHashMap<String, MutableList<SubVariant>>()
-        for ((m, match) in matches.withIndex()) {
+        for ((m, plan) in planned.withIndex()) {
+            val match = plan.match
             val finalRow = finalRows.getValue(match.field)[finalRowOf[m]]
             targetSummary.getOrPut(match.target) { mutableListOf() }.add(
                 SubVariant(
-                    match.recordIndex, match.expression, sha256Hex(match.record.bytes), match.field,
-                    match.donorRow!!, finalRowOf[m], routeStatusOf[m]!!, finalRow.dropLast(1),
+                    match.recordIndex, plan.expression, sha256Hex(plan.record.bytes), match.field,
+                    match.donorRow!!, finalRowOf[m], routeStatusOf[m]!!, finalRow.dropLast(1), plan.loweredBands,
                 ),
             )
         }
@@ -445,6 +520,7 @@ object RfCardGenerator {
             ulCaRouteRows = matches.count { it.status == MatchStatus.UL_CA },
             resourcesBefore = baseResources.size,
             resourcesAfter = resources.size,
+            loweredRecords = planned.filter { it.loweredBands.isNotEmpty() }.map { it.record }.distinct().size,
         )
         return Result(targets, missing, dropped.values.toList(), emptyList(), summary, dat, RfCardMbn.toEfs(dat), newRaw, unbuilt)
     }

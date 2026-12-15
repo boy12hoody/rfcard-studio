@@ -114,7 +114,8 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * base and donor resources with the same first/tail values and the same used slots are aligned slot by slot. A donor
  * path with no vote has no base counterpart (B7's third and fourth antenna on 0542), and a row using it is dropped.
  * Every base resource of a component's band and shape is a candidate; when none is fully consistent with the votes,
- * a new resource with the top voted paths (the donor's other values kept) is offered. The row takes the combination
+ * a new resource is offered: the top voted paths, each followed by the value the base's own resources put after that
+ * path (always 0 on 0542; the donors use 1 and 2), and the donor's first/tail values. The row takes the combination
  * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
  * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]). A row is accepted only when every path pair
@@ -143,6 +144,9 @@ class ResourceTranslator(
 
     /** Path pairs (low path, high path) the base routes in one row between two bands. */
     private val stockPairs = HashSet<Long>()
+
+    /** sig_path → the value that follows it in the base card's own resources. */
+    private val associated = HashMap<Int, Int>()
     private val cache = HashMap<List<Int>, Translation>()
 
     class Translation(val picks: List<ResourcePick>?, val reason: String?)
@@ -183,6 +187,15 @@ class ResourceTranslator(
                 }
             }
         }
+        val counts = HashMap<Int, HashMap<Int, Int>>()
+        for (values in baseResources) {
+            for (k in 2 until 14 step 2) {
+                if (values[k] == 255) continue
+                val counter = counts.getOrPut(values[k]) { HashMap() }
+                counter[values[k + 1]] = (counter[values[k + 1]] ?: 0) + 1
+            }
+        }
+        for ((path, counter) in counts) associated[path] = topPath(counter)
     }
 
     private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>) {
@@ -204,27 +217,29 @@ class ResourceTranslator(
         }
         if (result.none { it.mismatches == 0 }) {
             val values = dv.toMutableList()
-            for (k in slots) values[k] = tops.getValue(k)
+            for (k in slots) {
+                values[k] = tops.getValue(k)
+                values[k + 1] = associated[tops.getValue(k)] ?: dv[k + 1]
+            }
             result.add(Option(-1, 0, ResourcePick.new(values), resourcePaths(values)))
         }
         return result to null
     }
 
-    /** The picks for each component of [donorRow] (terminator included), or why the row cannot be expressed. */
-    fun translate(donorRow: List<Int>): Translation = cache.getOrPut(donorRow) {
-        val bands = ArrayList<Int>()
-        val options = ArrayList<List<Option>>()
-        for (routeId in donorRow.dropLast(1)) {
-            val (a, b) = donorMappings[routeId]
-            val band = descriptorBand(donorDescriptors[a])
-            val (choices, reason) = options(band, donorResources[b])
-            if (choices == null) return@getOrPut Translation(null, reason)
-            bands.add(band)
-            options.add(choices)
-        }
+    /** (band, donor resource values) per component of a donor row (terminator included in [donorRow]). */
+    private fun components(donorRow: List<Int>): List<Pair<Int, List<Int>>> = donorRow.dropLast(1).map { routeId ->
+        val (a, b) = donorMappings[routeId]
+        descriptorBand(donorDescriptors[a]) to donorResources[b]
+    }
+
+    /**
+     * The best combination of one option per component, with its rank, or null when every one repeats a sig_path
+     * or an LNA input between two bands (res_twca_routes.py ResourceTranslator.search). itertools.product order:
+     * the last component varies fastest; a later combination wins only when strictly better.
+     */
+    private fun search(bands: List<Int>, options: List<List<Option>>): Pair<IntArray, List<Option>>? {
         val pairs = ArrayList<Pair<Int, Int>>()
         for (i in bands.indices) for (j in i + 1 until bands.size) if (bands[i] != bands[j]) pairs.add(i to j)
-        // itertools.product order: the last component varies fastest; a later combination wins only when strictly better.
         var bestRank: IntArray? = null
         var best: List<Option>? = null
         val chosen = arrayOfNulls<Option>(options.size)
@@ -254,16 +269,73 @@ class ResourceTranslator(
             }
         }
         visit(0)
-        val rank = bestRank
-        when {
-            rank == null -> Translation(null, "every choice repeats a sig_path or an LNA input between two bands")
-            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs the base card never routes together")
-            else -> Translation(best!!.map { it.pick }, null)
+        return bestRank?.let { it to best!! }
+    }
+
+    /** The picks for each component of [donorRow] (terminator included), or why the row cannot be expressed. */
+    fun translate(donorRow: List<Int>): Translation = cache.getOrPut(donorRow) {
+        val bands = ArrayList<Int>()
+        val options = ArrayList<List<Option>>()
+        for ((band, dv) in components(donorRow)) {
+            val (choices, reason) = options(band, dv)
+            if (choices == null) return@getOrPut Translation(null, reason)
+            bands.add(band)
+            options.add(choices)
         }
+        val found = search(bands, options)
+        when {
+            found == null -> Translation(null, "every choice repeats a sig_path or an LNA input between two bands")
+            found.first[0] < 0 -> Translation(null, "${-found.first[0]} mid/high-band sig_path pairs the base card never routes together")
+            else -> Translation(found.second.map { it.pick }, null)
+        }
+    }
+
+    /** A row taken with some of its 4RX components at 2RX: the picks and the indexes of the lowered components. */
+    class Lowered(val picks: List<ResourcePick>, val components: List<Int>)
+
+    /**
+     * A donor row the base cannot route, with some 4RX components taken at 2RX, or null (res_twca_routes.py
+     * ResourceTranslator.lower). On 0542 a band on the first antenna pins its switch (cmn device 61 port 10: B1/B3
+     * state 00, or 03 next to B41; B7 0b), so B7 leaves B1/B3 their third and fourth antenna only, and B7 itself has
+     * two. The donor cards have no sub-variant that small, so one is made: the fewest mid/high-band components are
+     * lowered (the first such set in order) so that the row passes the same checks as any other. A lowered component
+     * takes any of the base's own 2RX resources of its band with the same number of TX paths.
+     */
+    fun lower(donorRow: List<Int>): Lowered? {
+        val components = components(donorRow)
+        val bands = components.map { it.first }
+        val four = components.indices.filter { components[it].first !in LOW_BANDS && resourceShape(components[it].second).first == 4 }
+        for (count in 1..four.size) {
+            for (lowered in combinations(four, count)) {
+                val options = ArrayList<List<Option>>()
+                for ((i, component) in components.withIndex()) {
+                    val (band, dv) = component
+                    val choices = if (i in lowered) {
+                        candidates[Triple(band, 2, resourceShape(dv).second)].orEmpty()
+                            .map { Option(0, 0, ResourcePick.existing(it), resourcePaths(baseResources[it])) }
+                    } else {
+                        options(band, dv).first.orEmpty()
+                    }
+                    if (choices.isEmpty()) break
+                    options.add(choices)
+                }
+                if (options.size != components.size) continue
+                val found = search(bands, options) ?: continue
+                if (found.first[0] == 0) return Lowered(found.second.map { it.pick }, lowered)
+            }
+        }
+        return null
     }
 
     companion object {
         private fun pairKey(p: Int, q: Int): Long = if (p <= q) (p.toLong() shl 32) or q.toLong() else (q.toLong() shl 32) or p.toLong()
+
+        /** itertools.combinations(items, count): index tuples in lexicographic order. */
+        internal fun combinations(items: List<Int>, count: Int): List<List<Int>> {
+            if (count == 0) return listOf(emptyList())
+            if (items.size < count) return emptyList()
+            return combinations(items.drop(1), count - 1).map { listOf(items[0]) + it } + combinations(items.drop(1), count)
+        }
 
         private fun compareRanks(a: IntArray, b: IntArray): Int {
             for (i in a.indices) if (a[i] != b[i]) return a[i].compareTo(b[i])
