@@ -31,7 +31,7 @@ class RfCardGeneratorTest {
 
     private fun card(id: String): ByteArray = fixture("mbn/rf_config_${id}_0_0.mbn")
 
-    private fun build(targets: List<String> = RfCardGenerator.DEFAULT_TARGETS) =
+    private fun build(targets: List<String> = RfCardGenerator.ORIGINAL_TARGETS) =
         RfCardGenerator.generate(card("0542"), card("0550"), targets)
 
     @Test
@@ -106,7 +106,7 @@ class RfCardGeneratorTest {
     @Test
     fun aTargetTheDonorLacksIsRejectedNotSkipped() {
         // Card 0550 has no 20A-8A record (checked with res_cht5cc.py read_card, 2026-12-15).
-        val result = build(RfCardGenerator.DEFAULT_TARGETS + "20A-8A")
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "20A-8A")
         assertFalse(result.accepted)
         assertNull(result.efsRes)
         assertNull(result.summary)
@@ -118,7 +118,7 @@ class RfCardGeneratorTest {
     fun a66A2ATargetIsRejectedBecauseNoneOfItsRoutesIsUnique() {
         // Card 0550 does carry 66A-2A, but res_twca_routes.py match_targets finds no unique route for it:
         // record 387 no_match, 388 multiple [414, 416], 389 multiple [66, 67] (run 2026-12-15).
-        val result = build(RfCardGenerator.DEFAULT_TARGETS + "66A-2A")
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "66A-2A")
         assertFalse(result.accepted)
         assertNull(result.efsRes)
         assertEquals(emptyList<String>(), result.missingTargets)
@@ -134,7 +134,7 @@ class RfCardGeneratorTest {
         // Statuses from res_twca_routes.py match_targets on card 0550 (run 2026-12-15):
         // 48A record 434 multiple [39, 40]; 40D record 613 unsupported_mimo; 13A-2A record 1032 no_match,
         // 1033 unique [295], 1034 unique [54].
-        val result = build(RfCardGenerator.DEFAULT_TARGETS + listOf("48A", "40D", "13A-2A"))
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + listOf("48A", "40D", "13A-2A"))
         assertFalse(result.accepted)
         assertEquals(emptyList<String>(), result.missingTargets)
         val rejected = result.rejectedRecords.associateBy { it.recordIndex }
@@ -149,9 +149,62 @@ class RfCardGeneratorTest {
     @Test
     fun aDonorWithoutTheTargetsIsRejected() {
         // res_twca_routes.py with donor 0540: "donor route matching failed: missing=[all six]".
-        val result = RfCardGenerator.generate(card("0542"), card("0540"))
+        val result = RfCardGenerator.generate(card("0542"), card("0540"), RfCardGenerator.ORIGINAL_TARGETS)
         assertFalse(result.accepted)
-        assertEquals(RfCardGenerator.DEFAULT_TARGETS, result.missingTargets)
+        assertEquals(RfCardGenerator.ORIGINAL_TARGETS, result.missingTargets)
+    }
+
+    // ---- B28 targets and UL CA ----
+    // Expected values from res_twca_routes.py --ul-ca (qcom-rfcard-efs-override, 2026-12-15) on the same MBNs,
+    // its res.dat put through dat_to_efs.py; never from this port.
+
+    @Test
+    fun theOriginalSixAreUnchangedWithUlCa() {
+        // None of the six has a UL CA sub-variant without a unique row, so the option changes nothing.
+        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.ORIGINAL_TARGETS, ulCa = true)
+        assertEquals("3d51723ed9594c917485ecf4a1b550514706a0261fe34c676653e0f542cf8456", sha256Hex(result.efsRes!!))
+        assertEquals(0, result.summary!!.ulCaRecords)
+    }
+
+    @Test
+    fun b28TargetsNeedUlCa() {
+        // Without --ul-ca Python stops: 14 records no_match, every one with UL on two components.
+        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.DEFAULT_TARGETS)
+        assertFalse(result.accepted)
+        assertEquals(14, result.rejectedRecords.size)
+        assertTrue(result.rejectedRecords.all { it.status == MatchStatus.NO_MATCH && it.expression.split(";A[1]").size - 1 >= 2 })
+        assertEquals(
+            setOf(805, 806, 808, 809, 817, 818, 820, 821, 829, 851, 852, 854, 861, 870),
+            result.rejectedRecords.map { it.recordIndex }.toSet(),
+        )
+    }
+
+    @Test
+    fun b28TargetsWithUlCaMatchPythonByteForByte() {
+        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.DEFAULT_TARGETS, ulCa = true)
+        assertTrue("rejected: ${result.rejections}", result.accepted)
+        val summary = result.summary!!
+        assertEquals(132, summary.lteBefore)
+        assertEquals(184, summary.lteAfter)
+        assertEquals(14, summary.ulCaRecords)
+        assertEquals(28, summary.ulCaRouteRows)
+        assertEquals(60, summary.descriptorsAppended)
+        assertEquals(101, summary.mappingsAppended)
+        assertEquals(mapOf(40 to 46, 38 to 12, 44 to 8), summary.routeRowsAppended)
+        assertEquals("3af7c3aba5d1356d81ed20abc46b644acf1a5582c4d2c506c585e15144258c6e", sha256Hex(result.efsRes!!))
+        // A UL CA record goes into the RRC table once even though it brings two rows.
+        val b28737 = summary.targets.getValue("28A-7A")
+        assertEquals(4, b28737.size)
+        assertEquals(3, b28737.map { it.rrcRecordSha256 }.distinct().size)
+    }
+
+    @Test
+    fun donor0552GivesItsOwnPythonOutput() {
+        val result = RfCardGenerator.generate(card("0542"), card("0552"), RfCardGenerator.DEFAULT_TARGETS, ulCa = true)
+        assertTrue("rejected: ${result.rejections}", result.accepted)
+        assertEquals(184, result.summary!!.lteAfter)
+        assertEquals(61, result.summary!!.descriptorsAppended)
+        assertEquals("176971c4c5af1b71927e5b58aeb03b03634a332c64ac266b01d2dda3c41b67e0", sha256Hex(result.efsRes!!))
     }
 
     @Test

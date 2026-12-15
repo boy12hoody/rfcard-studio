@@ -8,14 +8,18 @@ package com.efira.app.modem.qc.rfcard
  * For every donor RRC record of a target combo ("sub-variant": the same combo with UL on a different component,
  * or different antennas), the route row is found by its signature — band, UL presence, DL MIMO, UL/DL bandwidth
  * of each component (see [matchTargets]). Every sub-variant must match exactly one donor row, or nothing is built
- * and [Result.rejections] says why. The donor's descriptors are copied verbatim, so a new route is the donor
+ * and [Result.rejections] says why. With `ulCa`, a sub-variant with UL on two bands instead takes the donor's row for
+ * each band that takes the UL path ([ulCaRows]), and only when those rows are the clean one-per-band set. The donor's descriptors are copied verbatim, so a new route is the donor
  * card's route. The base card's own records, rows, descriptors and mappings stay as they are and in order; only
  * appended to.
  */
 object RfCardGenerator {
 
-    /** The default targets (res_twca_routes.py TARGETS): the Taiwan LTE CA combos the port was written for. */
-    val DEFAULT_TARGETS: List<String> = listOf(
+    /**
+     * res_twca_routes.py TARGETS: the Taiwan LTE CA combos the port was written for. Built from 0542 + 0550, this
+     * is the RES checked on the phone (EFS layout SHA-256 3d51723e…).
+     */
+    val ORIGINAL_TARGETS: List<String> = listOf(
         "8A-7A-7A-3A-3A",
         "7A-7A-3A-3A-1A",
         "41C-28A-3A",
@@ -23,6 +27,15 @@ object RfCardGenerator {
         "7A-3C-1A",
         "8A-3C-1A",
     )
+
+    /**
+     * B28 combos. The China card 0542 has no LTE CA with B28 at all (only 28A alone), while FET and TWM sites often
+     * carry B28 with B7, B3 or B1. All six fit both carriers' channels.
+     */
+    val B28_TARGETS: List<String> = listOf("28A-7A-3A", "28A-7A-1A", "28A-3A-1A", "28A-7A", "28A-3A", "28A-1A")
+
+    /** What the RF card view starts with. */
+    val DEFAULT_TARGETS: List<String> = ORIGINAL_TARGETS + B28_TARGETS
 
     /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
     private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
@@ -80,10 +93,14 @@ object RfCardGenerator {
         val metadataByte: Int,
         /** Decompressed size of the new RES (summary "raw_size"). */
         val rawSize: Int,
+        /** UL CA records added (summary "ul_ca_records"), each with one route row per UL band. */
+        val ulCaRecords: Int = 0,
+        /** Route matches of those records (summary "ul_ca_route_rows"). */
+        val ulCaRouteRows: Int = 0,
     ) {
         val descriptorsAppended: Int get() = descriptorsAfter - descriptorsBefore
         val mappingsAppended: Int get() = mappingsAfter - mappingsBefore
-        val targetRecords: Int get() = targets.values.sumOf { it.size }
+        val targetRecords: Int get() = targets.values.sumOf { variants -> variants.map { it.rrcRecordSha256 }.distinct().size }
     }
 
     class Result(
@@ -118,7 +135,7 @@ object RfCardGenerator {
      * back as a [Result] without output. The internal consistency checks of res_twca_routes.py still throw
      * [IllegalStateException]: they mean the port itself went wrong.
      */
-    fun generate(baseMbn: ByteArray, donorMbn: ByteArray, targets: List<String> = DEFAULT_TARGETS): Result {
+    fun generate(baseMbn: ByteArray, donorMbn: ByteArray, targets: List<String> = DEFAULT_TARGETS, ulCa: Boolean = false): Result {
         val base: CardRes
         val donorRaw: ByteArray
         val donor: RouteIndex
@@ -127,7 +144,7 @@ object RfCardGenerator {
             base = readCard(baseMbn)
             donorRaw = readCard(donorMbn).raw
             donor = routeIndex(donorRaw)
-            matches = matchTargets(donorRaw, targets, donor)
+            matches = matchTargets(donorRaw, targets, donor, ulCa)
         } catch (error: IllegalArgumentException) {
             return rejected(targets, listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
@@ -144,7 +161,7 @@ object RfCardGenerator {
 
         val found = matches.map { it.target }.toSet()
         val missing = targets.filter { it !in found }
-        val invalid = matches.filter { it.status != MatchStatus.UNIQUE }
+        val invalid = matches.filter { it.status != MatchStatus.UNIQUE && it.status != MatchStatus.UL_CA }
             .map { RejectedRecord(it.target, it.recordIndex, it.expression, it.status, it.hits) }
         if (missing.isNotEmpty() || invalid.isNotEmpty()) {
             val reasons = mutableListOf<String>()
@@ -247,7 +264,8 @@ object RfCardGenerator {
         }
 
         val baseRecords = base.records
-        val addedRecords = matches.map { it.record }
+        // A UL CA record has one match per route row; the RRC record itself goes in once.
+        val addedRecords = matches.map { it.record }.distinct()
         if (addedRecords.toSet().intersect(baseRecords.toSet()).isNotEmpty()) {
             return rejected(targets, listOf("a donor RRC record already exists in base"))
         }
@@ -323,6 +341,8 @@ object RfCardGenerator {
             targets = targetSummary,
             metadataByte = dat[1].toInt() and 0xFF,
             rawSize = newRaw.size,
+            ulCaRecords = matches.filter { it.status == MatchStatus.UL_CA }.map { it.record }.distinct().size,
+            ulCaRouteRows = matches.count { it.status == MatchStatus.UL_CA },
         )
         return Result(targets, emptyList(), emptyList(), emptyList(), summary, dat, RfCardMbn.toEfs(dat), newRaw)
     }

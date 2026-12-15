@@ -140,6 +140,10 @@
     <string name="efs_rfcard_targets">LTE CA combos to add</string>
     <string name="efs_rfcard_bad_targets">Not combos: %1$s</string>
     <string name="efs_rfcard_defaults">Defaults</string>
+    <string name="efs_rfcard_ul_ca">Include UL CA</string>
+    <string name="efs_rfcard_ul_ca_hint">Combos with UL on two bands: the donor\'s route for each band that takes the UL path is copied too. Off leaves those sub-variants out, and the build stops if one is asked for.</string>
+    <string name="efs_rfcard_ul_ca_line">UL CA</string>
+    <string name="efs_rfcard_ul_ca_value">%1$d records · %2$d route rows</string>
     <string name="efs_rfcard_build">Build</string>
     <string name="efs_rfcard_no_mbn">No RF card file for card %1$s on this phone.</string>
     <string name="efs_rfcard_no_donor">No card on this phone can give every combo a unique route (%1$d tried):</string>

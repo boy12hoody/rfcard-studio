@@ -3,6 +3,7 @@
 ## Unreleased
 
 - EFS (Qualcomm, root): an «RF card» view adds LTE CA combos to the modem's RF card — build, write the stock or modified pair to /rfc/, remove it again. Tried on one OnePlus 13 only.
+- RF card: B28 combos in the defaults, and UL CA variants (UL on two bands) can be added too.
 
 ## v1.6-beta (1199) · 2026-12-15
 

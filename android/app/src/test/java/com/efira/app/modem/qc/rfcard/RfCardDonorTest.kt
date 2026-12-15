@@ -33,7 +33,7 @@ class RfCardDonorTest {
             .toMap()
         assertEquals(setOf("0540", "0541", "0542", "0543", "0550", "0551", "0552"), cards.keys)
         // Without the phone's RFFE scan: the fallback order (fewest descriptors, mappings, card id).
-        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS)
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS)
         assertEquals("0550", choice.best!!.card)
         // The base itself is never a candidate; accepted ones rank first.
         assertEquals(listOf("0550", "0551", "0552", "0540", "0541", "0543"), choice.ranked.map { it.card })
@@ -41,7 +41,7 @@ class RfCardDonorTest {
         assertEquals(42, byCard.getValue("0551").result.summary!!.descriptorsAppended)
         assertEquals(59, byCard.getValue("0551").result.summary!!.mappingsAppended)
         assertEquals(43, byCard.getValue("0552").result.summary!!.descriptorsAppended)
-        assertEquals(RfCardGenerator.DEFAULT_TARGETS, byCard.getValue("0540").result.missingTargets)
+        assertEquals(RfCardGenerator.ORIGINAL_TARGETS, byCard.getValue("0540").result.missingTargets)
     }
 
     @Test
@@ -56,7 +56,7 @@ class RfCardDonorTest {
             .toMap()
         assertEquals(43, cards.size)
         val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
-        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan)
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS, scan)
         assertNull(choice.scanProblem)
         assertEquals(42, choice.ranked.size)
         val accepted = choice.ranked.filter { it.result.accepted }
@@ -72,20 +72,35 @@ class RfCardDonorTest {
     }
 
     @Test
+    fun withB28AndUlCaThePhonesScanStillGives0552() {
+        // The view's defaults (the six plus the B28 combos, UL CA on). 0552 still has the best RFFE match, and its
+        // build is res_twca_routes.py --ul-ca's (EFS layout SHA-256 from the Python run, 2026-12-15).
+        val root = fixtures()
+        val folder = root.resolve("mbn")
+        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
+            .toMap()
+        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan, ulCa = true)
+        assertEquals(listOf("0552", "0550", "0551"), choice.ranked.filter { it.result.accepted }.map { it.card })
+        assertEquals("176971c4c5af1b71927e5b58aeb03b03634a332c64ac266b01d2dda3c41b67e0", sha256Hex(choice.best!!.result.efsRes!!))
+    }
+
+    @Test
     fun aScanThatDoesNotParseFallsBackToTheDescriptorOrder() {
         val folder = fixtures().resolve("mbn")
         val cards = listOf("0542", "0550", "0551", "0552").associateWith { Files.readAllBytes(folder.resolve("rf_config_${it}_0_0.mbn")) }
-        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, ByteArray(8))
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS, ByteArray(8))
         assertEquals("short rffe_scan.dat", choice.scanProblem)
         assertEquals(listOf("0550", "0551", "0552"), choice.ranked.map { it.card })
-        val unread = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, null, "EFS read refused")
+        val unread = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS, null, "EFS read refused")
         assertEquals("EFS read refused", unread.scanProblem)
         assertEquals("0550", unread.best!!.card)
     }
 
     @Test
     fun noAcceptedDonorMeansNoChoice() {
-        val choice = RfCardDonor.choose("0542", byteArrayOf(1), mapOf("0542" to byteArrayOf(1), "0550" to byteArrayOf(2)), RfCardGenerator.DEFAULT_TARGETS)
+        val choice = RfCardDonor.choose("0542", byteArrayOf(1), mapOf("0542" to byteArrayOf(1), "0550" to byteArrayOf(2)), RfCardGenerator.ORIGINAL_TARGETS)
         assertNull(choice.best)
         assertEquals(listOf("0550"), choice.ranked.map { it.card })
     }

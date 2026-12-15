@@ -43,6 +43,7 @@ import com.efira.app.modem.qc.rfcard.RfCardPhone
 import com.efira.app.ui.components.AppButton
 import com.efira.app.ui.components.AppTextField
 import com.efira.app.ui.components.ButtonKind
+import com.efira.app.ui.settings.SwitchRow
 import com.efira.app.ui.statistics.Hairline
 import com.efira.app.ui.theme.AppType
 import com.efira.app.ui.theme.appColors
@@ -72,6 +73,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var looked by remember { mutableStateOf(false) }
     var lookError by remember { mutableStateOf<String?>(null) }
     var targetsText by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")) }
+    var ulCa by rememberSaveable { mutableStateOf(true) }
     var read by remember { mutableStateOf<RfCardRead?>(null) }
     var donor by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
@@ -110,7 +112,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         val paths = if (withDonors) listed.values else listOf(basePath)
         val mbns = RfCardPhone.read(paths)
         val base = mbns.getValue(basePath)
-        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem) else null
+        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem, ulCa) else null
         return RfCardRead(active, base, choice)
     }
 
@@ -159,6 +161,11 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false), textStyle = AppType.monoSm,
         )
         if (notTargets.isNotEmpty()) Problem(stringResource(R.string.efs_rfcard_bad_targets, notTargets.joinToString(", ")))
+        SwitchRow(stringResource(R.string.efs_rfcard_ul_ca), stringResource(R.string.efs_rfcard_ul_ca_hint), ulCa, enabled = !building) {
+            ulCa = it
+            read = null
+            donor = null
+        }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton(stringResource(R.string.efs_rfcard_defaults), enabled = !building) { targetsText = RfCardGenerator.DEFAULT_TARGETS.joinToString(", "); read = null; donor = null }
             AppButton(stringResource(R.string.efs_rfcard_build), {
@@ -289,6 +296,9 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
             stringResource(R.string.efs_rfcard_rows),
             summary.routeRowsAppended.entries.joinToString(" · ") { (field, rows) -> context.getString(R.string.efs_rfcard_rows_of, componentsOf(field), rows) }.ifEmpty { "0" },
         )
+        if (summary.ulCaRecords > 0) {
+            Line(stringResource(R.string.efs_rfcard_ul_ca_line), stringResource(R.string.efs_rfcard_ul_ca_value, summary.ulCaRecords, summary.ulCaRouteRows))
+        }
         Line(stringResource(R.string.efs_rfcard_size), stringResource(R.string.efs_rfcard_bytes, result.efsRes!!.size))
         for ((target, variants) in summary.targets) {
             Text(

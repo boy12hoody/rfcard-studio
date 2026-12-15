@@ -64,8 +64,20 @@ the donor's route row by the components' band, UL presence, DL MIMO and UL/DL ba
 and the view says why. The donor's descriptors are copied as they are: the new routes are the donor card's routes.
 The base card's records, rows and other fields are kept, in order; only appended to.
 
-The default targets are six Taiwan combos: `8A-7A-7A-3A-3A`, `7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`,
-`7A-3C-1A`, `8A-3C-1A`.
+**UL CA.** A variant with UL on two bands has no row with that exact signature: in the donor's rows only one
+component has direction code 2 (the UL path); the other keeps code 0 but carries a UL bandwidth, and the donor keeps
+one such row for each UL band that can take the UL path. With «Include UL CA» on (the default), such a variant takes
+all of those rows, and only when they are the clean set: each matching row has exactly one code-2 component, on a UL
+band, and together they cover each UL band once. Anything else still rejects the build. Off, a target with UL CA
+variants is rejected as before. On card 0550, 180 of its 184 UL CA records have exactly this shape (the other 4 put
+UL twice on one band and are not taken). The stock China card 0542 has no UL CA record at all, so these are the
+first UL CA routes in it.
+
+The default targets are the six Taiwan combos the override was first built with (`8A-7A-7A-3A-3A`,
+`7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`, `7A-3C-1A`, `8A-3C-1A`) and six B28 combos (`28A-7A-3A`,
+`28A-7A-1A`, `28A-3A-1A`, `28A-7A`, `28A-3A`, `28A-1A`): card 0542 has no LTE CA with B28 at all, while FET and
+TWM sites often carry B28 with B7, B3 or B1. On the OnePlus 13 with donor 0552 that is 132 → 184 LTE combos,
+14 of them UL CA.
 
 ## Picking the donor
 

@@ -301,6 +301,12 @@ enum class MatchStatus(val label: String) {
 
     /** Python raises KeyError (and stops) on a class outside CC; reported here instead. */
     UNSUPPORTED_CLASS("unsupported_class"),
+
+    /** A UL CA record taken with one donor row per UL band on the UL path ([ulCaRows]); one match per row. */
+    UL_CA("ul_ca"),
+
+    /** A UL CA record whose donor rows are not the clean one-per-UL-band set ([ulCaRows] returned null). */
+    UL_CA_UNCLEAR("ul_ca_unclear"),
 }
 
 /** One donor RRC record of a target combo and its route match (res_twca_routes.py match_targets's dicts). */
@@ -314,9 +320,44 @@ class TargetMatch(
     val signature: List<RouteSignature>,
     val status: MatchStatus,
     val hits: List<Int>,
-    /** The matching row when [status] is [MatchStatus.UNIQUE]. */
+    /** The matching row when [status] is [MatchStatus.UNIQUE], or this match's row when it is [MatchStatus.UL_CA]. */
     val donorRow: Int?,
 )
+
+/** How many components of an RRC record carry UL (res_twca_routes.py ul_components). */
+fun ulComponents(record: ByteArray): Int = components(record).count { it.ulClass > 0 }
+
+/**
+ * [descriptorSignature] with UL presence read from the UL bandwidth instead of the direction code
+ * (res_twca_routes.py loose_signature). In a UL CA route row only one component has direction code 2; the others
+ * keep code 0 but carry a UL bandwidth.
+ */
+fun looseSignature(descriptor: ByteArray): RouteSignature {
+    val ul = u16le(descriptor, 6)
+    return RouteSignature(u16le(descriptor, 0) / 4, ul > 0, descriptor[2].toInt() and 0xFF, ul, u16le(descriptor, 8))
+}
+
+/**
+ * The donor rows of a UL CA record (UL on two or more components), or null when they are not clean
+ * (res_twca_routes.py ul_ca_rows). The donor keeps one row per component that takes the UL path (direction code 2):
+ * for UL on B28 and B7, one row with code 2 on B28 and one with code 2 on B7, both with UL bandwidth on both.
+ * Accepted only when every row matching the record's signature (UL read from the bandwidth) has exactly one code-2
+ * component, on a UL band, and the rows cover each UL band exactly once. Rows come back ordered by that band.
+ */
+fun ulCaRows(record: ByteArray, number: Int, signature: List<RouteSignature>, route: RouteIndex): List<Int>? {
+    val ulBands = components(record).filter { it.ulClass > 0 }.map { it.band }.sorted()
+    if (ulBands.toSet().size != ulBands.size) return null
+    val hits = mutableListOf<Pair<Int, Int>>()
+    for ((rowIndex, row) in route.rows[number].orEmpty().withIndex()) {
+        val firsts = row.dropLast(1).map { route.descriptors[route.mappings[it].first].bytes }
+        if (firsts.map(::looseSignature).sorted() != signature) continue
+        val code2 = firsts.map { u16le(it, 0) }.filter { it % 4 == 2 }.map { it / 4 }
+        if (code2.size != 1 || code2[0] !in ulBands) return null
+        hits.add(code2[0] to rowIndex)
+    }
+    if (hits.map { it.first }.sorted() != ulBands) return null
+    return hits.sortedWith(compareBy({ it.first }, { it.second })).map { it.second }
+}
 
 /**
  * Every RRC record of [raw] whose combo key is in [targets], matched against the card's own route rows
@@ -324,7 +365,12 @@ class TargetMatch(
  * row in the table for that component count. Band, UL presence, DL MIMO and UL/DL bandwidth only; no RRC or row
  * order.
  */
-fun matchTargets(raw: ByteArray, targets: Collection<String>, route: RouteIndex = routeIndex(raw)): List<TargetMatch> {
+fun matchTargets(
+    raw: ByteArray,
+    targets: Collection<String>,
+    route: RouteIndex = routeIndex(raw),
+    ulCa: Boolean = false,
+): List<TargetMatch> {
     val wanted = targets.toSet()
     val matches = mutableListOf<TargetMatch>()
     for ((recordIndex, record) in rrcRecords(raw).withIndex()) {
@@ -344,10 +390,22 @@ fun matchTargets(raw: ByteArray, targets: Collection<String>, route: RouteIndex 
             MatchStatus.UNSUPPORTED_CLASS
         }
         val hits = if (failed == null) route.index[number to signature].orEmpty() else emptyList()
-        val status = failed ?: when (hits.size) {
+        var status = failed ?: when (hits.size) {
             0 -> MatchStatus.NO_MATCH
             1 -> MatchStatus.UNIQUE
             else -> MatchStatus.MULTIPLE
+        }
+        // res_twca_routes.py --ul-ca: a UL CA record has no row with its exact signature; take the donor's rows.
+        if (ulCa && status == MatchStatus.NO_MATCH && ulComponents(record.bytes) >= 2) {
+            val ulHits = ulCaRows(record.bytes, number, signature, route)
+            if (ulHits == null) {
+                status = MatchStatus.UL_CA_UNCLEAR
+            } else {
+                ulHits.forEach { hit ->
+                    matches.add(TargetMatch(target, record, recordIndex, expression, number, signature, MatchStatus.UL_CA, ulHits, hit))
+                }
+                continue
+            }
         }
         matches.add(TargetMatch(target, record, recordIndex, expression, number, signature, status, hits, hits.singleOrNull()))
     }
