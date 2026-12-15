@@ -229,3 +229,9 @@ dependencies {
     // The real org.json for unit tests: the Android jar they run against has only stubs of it.
     testImplementation("org.json:json:20240303")
 }
+
+// RF card fixtures (firmware MBN files, too big and not ours to ship): the unit tests under
+// com.efira.app.modem.qc.rfcard read the folder EFIRA_RFCARD_FIXTURES names and skip when it is not set.
+tasks.withType<Test>().configureEach {
+    systemProperty("EFIRA_RFCARD_FIXTURES", System.getenv("EFIRA_RFCARD_FIXTURES").orEmpty())
+}
