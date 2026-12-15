@@ -94,7 +94,7 @@ internal class EfsEditor(
     val refresh: () -> Unit,
 )
 
-private enum class EfsView { FILES, DECODED, SNAPSHOTS, CHANGED, TOOLS }
+private enum class EfsView { FILES, DECODED, SNAPSHOTS, CHANGED, TOOLS, RFCARD }
 
 /**
  * Qualcomm EFS (root). An NV item file holds a setting that differs from the modem's default; a missing file means the
@@ -156,6 +156,7 @@ internal fun ColumnScope.EfsBrowser(modem: ModemMonitor, visible: Boolean, slot:
             Segment(EfsView.FILES, stringResource(R.string.efs_files)), Segment(EfsView.DECODED, stringResource(R.string.efs_decoded)),
             Segment(EfsView.SNAPSHOTS, stringResource(R.string.efs_snapshots)),
             Segment(EfsView.CHANGED, stringResource(R.string.efs_changed, kept.size)), Segment(EfsView.TOOLS, stringResource(R.string.efs_tools)),
+            Segment(EfsView.RFCARD, stringResource(R.string.efs_rfcard)),
         ),
         view,
         { picked ->
@@ -189,6 +190,7 @@ internal fun ColumnScope.EfsBrowser(modem: ModemMonitor, visible: Boolean, slot:
         EfsView.SNAPSHOTS -> EfsSnapshotsView(modem)
         EfsView.CHANGED -> EfsChanged(modem, kept, visible, editor)
         EfsView.TOOLS -> EfsTools(modem, slot, editor)
+        EfsView.RFCARD -> EfsRfCard(modem, visible, editor)
     }
 }
 

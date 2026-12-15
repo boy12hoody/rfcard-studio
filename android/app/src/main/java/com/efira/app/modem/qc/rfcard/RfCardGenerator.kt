@@ -24,6 +24,18 @@ object RfCardGenerator {
         "8A-3C-1A",
     )
 
+    /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
+    private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
+
+    /**
+     * Targets typed as text (commas, spaces or new lines between them) → the keys, in order, duplicates dropped;
+     * the second list holds the words that are not combo keys.
+     */
+    fun parseTargets(text: String): Pair<List<String>, List<String>> {
+        val words = text.split(Regex("[,;\\s]+")).map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+        return words.partition { TARGET.matches(it) }
+    }
+
     /** One target sub-variant in [Summary.targets] (res_twca_routes.py summary["targets"] entries). */
     class SubVariant(
         val donorRecordIndex: Int,

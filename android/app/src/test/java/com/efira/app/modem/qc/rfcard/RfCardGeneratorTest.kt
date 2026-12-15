@@ -162,6 +162,14 @@ class RfCardGeneratorTest {
     }
 
     @Test
+    fun typedTargetsAreSplitAndChecked() {
+        val (keys, bad) = RfCardGenerator.parseTargets("8a-3c-1a, 41C-3A-1A\n41C-3A-1A;  7A  B3, 3c-")
+        assertEquals(listOf("8A-3C-1A", "41C-3A-1A", "7A"), keys)
+        assertEquals(listOf("B3", "3C-"), bad)
+        assertEquals(RfCardGenerator.DEFAULT_TARGETS, RfCardGenerator.parseTargets(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")).first)
+    }
+
+    @Test
     fun insertAfterPlacesTheNewFieldAfterTheLastOccurrence() {
         // field 1 (bytes "a"), field 1 (bytes "b"), field 3 (bytes "c")
         val data = byteArrayOf(0x0A, 1, 'a'.code.toByte(), 0x0A, 1, 'b'.code.toByte(), 0x1A, 1, 'c'.code.toByte())

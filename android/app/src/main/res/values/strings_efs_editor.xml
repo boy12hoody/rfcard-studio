@@ -125,4 +125,42 @@
     <string name="efs_import_bad">Not read: %1$s</string>
     <string name="efs_import_remove">remove</string>
     <string name="efs_import_more">… and %1$d more</string>
+
+    <!-- «RF card» view of the EFS editor (modem/qc/rfcard): the RF card override in /rfc/. -->
+    <string name="efs_rfcard">RF card</string>
+    <string name="efs_rfcard_note">When both /rfc/&lt;card&gt;_0_res.dat and _0_cmn.dat are in EFS, the modem reads them instead of its RF card. Build a res with more LTE CA combos, routed like a donor card does them, and write it with the stock cmn.</string>
+    <string name="efs_rfcard_warn_signal">A wrong file leaves the modem up but without signal. Remove override and restart the modem to get it back.</string>
+    <string name="efs_rfcard_warn_tested">Tried on one phone and one RF card only (OnePlus 13, card 0542).</string>
+    <string name="efs_rfcard_warn_network">The phone only advertises the new combos. Whether the network actually uses them has not been checked.</string>
+    <string name="efs_rfcard_card">RF card in use</string>
+    <string name="efs_rfcard_no_card">The RF card in use is unknown: /rfc/rffe_scan/rffe_scan.dat could not be read.</string>
+    <string name="efs_rfcard_present">there · %1$d B</string>
+    <string name="efs_rfcard_absent">not there</string>
+    <string name="efs_rfcard_half">Only one of the two files is there: the modem ignores it. Write a pair or remove it.</string>
+    <string name="efs_rfcard_targets">LTE CA combos to add</string>
+    <string name="efs_rfcard_bad_targets">Not combos: %1$s</string>
+    <string name="efs_rfcard_defaults">Defaults</string>
+    <string name="efs_rfcard_build">Build</string>
+    <string name="efs_rfcard_no_mbn">No RF card file for card %1$s on this phone.</string>
+    <string name="efs_rfcard_no_donor">No card on this phone can give every combo a unique route (%1$d tried):</string>
+    <string name="efs_rfcard_more">and %1$d more</string>
+    <string name="efs_rfcard_donor">Donor card</string>
+    <string name="efs_rfcard_donor_note">%1$d of %2$d cards route every combo uniquely. Picked first: the one that adds the fewest route descriptors.</string>
+    <string name="efs_rfcard_arrow">%1$d → %2$d</string>
+    <string name="efs_rfcard_descriptors">Route descriptors</string>
+    <string name="efs_rfcard_mappings">Route mappings</string>
+    <string name="efs_rfcard_rows">Route rows added</string>
+    <string name="efs_rfcard_rows_of">%1$d components: +%2$d</string>
+    <string name="efs_rfcard_size">New res</string>
+    <string name="efs_rfcard_bytes">%1$d B</string>
+    <string name="efs_rfcard_target_line">%1$s · %2$d variants</string>
+    <string name="efs_rfcard_write_title">Write</string>
+    <string name="efs_rfcard_write_stock">Write stock pair</string>
+    <string name="efs_rfcard_write_modified">Write modified</string>
+    <string name="efs_rfcard_remove">Remove override</string>
+    <string name="efs_rfcard_write_note">Start with the stock pair: if the phone keeps its signal after a modem restart, it takes the EFS override. Both files are always written together and read back; a mismatch removes them again.</string>
+    <string name="efs_rfcard_wrote_stock">Stock pair of card %1$s written</string>
+    <string name="efs_rfcard_wrote_modified">Card %1$s written with combos from card %2$s</string>
+    <string name="efs_rfcard_wrote_note">res %1$d B, cmn %2$d B, both read back the same. Restart the modem to use them.</string>
+    <string name="efs_rfcard_removed">Override of card %1$s removed</string>
 </resources>
