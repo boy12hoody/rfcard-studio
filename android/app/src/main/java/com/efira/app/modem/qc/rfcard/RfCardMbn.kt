@@ -4,7 +4,8 @@ package com.efira.app.modem.qc.rfcard
  * RF card MBN files: the ELF32 container, the MCFG load segment inside it, and the Large-EFS items that carry a
  * card's res and cmn DATs. Ported from qcom-rfcard-efs-override (GPL-3.0): tools/res_roundtrip.py
  * ([mcfgSegment] ← mcfg_segment, [parseSegment] ← parse_segment, [buildDat] ← build_dat) and
- * tools/extract_rfcard.py ([rfcardDats] ← main, [toEfs] ← to_efs).
+ * tools/extract_rfcard.py ([rfcardDats] ← main, [toEfs] ← to_efs); [rebuildItem] ← rebuild_item and
+ * [rebuildSegment] ← rebuild_segment came with the combo generator.
  *
  * A card's two DATs — `/rfc/XXXX_0_res.dat` (LTE CA combos, route tables) and `/rfc/XXXX_0_cmn.dat` (common data,
  * the RFFE device list) — are stored in the MBN as `07 <meta:1> <raw_size:u32 LE> <zlib>`. The modem's EFS loader
@@ -178,6 +179,29 @@ object RfCardMbn {
             throw IllegalArgumentException("size field does not match the decompressed data")
         }
         return out
+    }
+
+    /**
+     * An item with its Large-EFS data replaced (res_roundtrip.py rebuild_item): the item length at offset 0 and
+     * the data length just before the data are rewritten; [data] null keeps the item as it is.
+     */
+    fun rebuildItem(item: Item, data: ByteArray?): ByteArray {
+        if (data == null) return item.raw
+        if (item.type != LARGE_EFS) throw IllegalArgumentException("replacement is only implemented for Large-EFS items")
+        val offset = item.dataOffset
+        val raw = item.raw.copyOfRange(0, offset) + data
+        putU32le(raw, 0, raw.size.toLong())
+        putU32le(raw, offset - 4, data.size.toLong())
+        return raw
+    }
+
+    /** header + items (with [replacements] by path) + trailer (res_roundtrip.py rebuild_segment). */
+    fun rebuildSegment(segment: Segment, replacements: Map<String, ByteArray> = emptyMap()): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(segment.header)
+        for (item in segment.items) out.write(rebuildItem(item, item.path?.let { replacements[it] }))
+        out.write(segment.trailer)
+        return out.toByteArray()
     }
 
     /**
