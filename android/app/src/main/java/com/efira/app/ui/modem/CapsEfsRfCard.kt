@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.efira.app.R
 import com.efira.app.modem.ModemMonitor
@@ -274,7 +275,8 @@ private fun Line(label: String, value: String) {
     val colors = appColors
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = AppType.monoXs, color = colors.mutedForeground, modifier = Modifier.weight(1f))
-        Text(value, style = AppType.sm, color = colors.foreground, modifier = Modifier.padding(start = 8.dp))
+        // A long value (route rows of several tables) wraps itself instead of squeezing the label to one letter a line.
+        Text(value, style = AppType.sm, color = colors.foreground, textAlign = TextAlign.End, modifier = Modifier.padding(start = 8.dp).weight(2f, fill = false))
     }
 }
 
