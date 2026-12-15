@@ -144,7 +144,7 @@
     <string name="efs_rfcard_ul_ca_hint">Combos with UL on two bands: the donor\'s route for each band that takes the UL path is taken too. Off leaves those sub-variants out.</string>
     <string name="efs_rfcard_ul_ca_line">UL CA</string>
     <string name="efs_rfcard_lower_mimo">Lower MIMO to fit (experimental)</string>
-    <string name="efs_rfcard_lower_mimo_hint">When the phone card cannot route a sub-variant at four antennas, build it with those bands at two instead: a combo record made here, not the donor\'s. This is how B7 combos fit card 0542. Not tried on a phone yet.</string>
+    <string name="efs_rfcard_lower_mimo_hint">When the phone card cannot route a sub-variant at four antennas, build it with those bands at two instead: a combo record made here, not the donor\'s. This is how B7 combos fit card 0542. Ran on one OnePlus 13 without a modem crash; no B7 combo seen in use yet.</string>
     <string name="efs_rfcard_lowered_line">Lowered MIMO</string>
     <string name="efs_rfcard_lowered_variant">%1$s at 2RX</string>
     <string name="efs_rfcard_ul_ca_value">%1$d records · %2$d route rows</string>

@@ -49,6 +49,13 @@ object RfCardGenerator {
     /** UL CA on by default: the B28 combos' UL CA sub-variants are most of what 0542 can take of them. */
     const val DEFAULT_UL_CA: Boolean = true
 
+    /**
+     * What the RF card view starts «Lower MIMO to fit» at. On: the lowered build (0542 + 0850, EFS 92cdf39b…) ran on
+     * the phone without a modem crash (2026-12-15 22:29), though FET had not configured a B7 combo by then; the switch
+     * stays until one has been seen in use. [generate] itself lowers nothing unless asked.
+     */
+    const val DEFAULT_LOWER_MIMO: Boolean = true
+
     /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
     private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
 

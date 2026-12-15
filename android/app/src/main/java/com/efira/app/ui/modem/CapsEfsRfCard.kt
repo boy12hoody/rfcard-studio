@@ -75,7 +75,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var lookError by remember { mutableStateOf<String?>(null) }
     var targetsText by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")) }
     var ulCa by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_UL_CA) }
-    var lowerMimo by rememberSaveable { mutableStateOf(false) }
+    var lowerMimo by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_LOWER_MIMO) }
     var read by remember { mutableStateOf<RfCardRead?>(null) }
     var donor by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }

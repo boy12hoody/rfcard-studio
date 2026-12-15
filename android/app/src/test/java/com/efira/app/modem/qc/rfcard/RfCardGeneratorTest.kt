@@ -42,6 +42,7 @@ class RfCardGeneratorTest {
     fun theDefaultsAreTheTwelveWithUlCa() {
         assertEquals(all, RfCardGenerator.DEFAULT_TARGETS)
         assertTrue(RfCardGenerator.DEFAULT_UL_CA)
+        assertTrue(RfCardGenerator.DEFAULT_LOWER_MIMO)
     }
 
     @Test
