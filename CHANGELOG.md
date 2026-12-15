@@ -1,5 +1,9 @@
 # What's new in Efira for Android
 
+## Unreleased
+
+- EFS (Qualcomm, root): an «RF card» view adds LTE CA combos to the modem's RF card — build, write the stock or modified pair to /rfc/, remove it again. Tried on one OnePlus 13 only.
+
 ## v1.6-beta (1199) · 2026-12-15
 
 - Modem logs: marks on the timeline and the map — tap one to jump to it; trim a log to the part you need.
