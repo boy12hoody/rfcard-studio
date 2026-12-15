@@ -145,7 +145,12 @@
     <string name="efs_rfcard_no_donor">No card on this phone can give every combo a unique route (%1$d tried):</string>
     <string name="efs_rfcard_more">and %1$d more</string>
     <string name="efs_rfcard_donor">Donor card</string>
-    <string name="efs_rfcard_donor_note">%1$d of %2$d cards route every combo uniquely. Picked first: the one that adds the fewest route descriptors.</string>
+    <string name="efs_rfcard_donor_note">%1$d of %2$d cards route every combo uniquely. First the one whose RF front end is closest to this phone\'s: most RFFE devices exactly as the modem found them (shown as matches/devices found), then fewest device ids missing, then fewest route descriptors added.</string>
+    <string name="efs_rfcard_donor_note_noscan">%1$d of %2$d cards route every combo uniquely. First the one that adds the fewest route descriptors.</string>
+    <string name="efs_rfcard_donor_rffe">%1$s · %2$d/%3$d</string>
+    <string name="efs_rfcard_scan_absent">/rfc/rffe_scan/rffe_scan.dat is not there</string>
+    <string name="efs_rfcard_scan_unused">The RF front ends were not compared: %1$s.</string>
+    <string name="efs_rfcard_rffe_unread">Card %1$s: its RFFE list could not be read (%2$s); ranked after the others.</string>
     <string name="efs_rfcard_arrow">%1$d → %2$d</string>
     <string name="efs_rfcard_descriptors">Route descriptors</string>
     <string name="efs_rfcard_mappings">Route mappings</string>

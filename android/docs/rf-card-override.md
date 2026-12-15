@@ -46,9 +46,26 @@ and the view says why. The donor's descriptors are copied as they are: the new r
 The base card's records, rows and other fields are kept, in order; only appended to.
 
 The default targets are six Taiwan combos: `8A-7A-7A-3A-3A`, `7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`,
-`7A-3C-1A`, `8A-3C-1A`. The donor is picked among the phone's other cards: one that routes every variant uniquely and
-adds the fewest descriptors (ties: the lowest card number). On the OnePlus 13, card 0542 with donor 0550 goes from 132
-to 153 LTE CA combos, byte for byte the file the Python tool makes.
+`7A-3C-1A`, `8A-3C-1A`.
+
+## Picking the donor
+
+Only cards that route every variant of every target uniquely qualify. A donor's routes are laid out for the donor's
+own RF front end, so among those the app prefers the card whose front end is closest to this phone's. It compares
+the RFFE device list in each card's cmn with the devices the modem found on the RFFE buses
+(`/rfc/rffe_scan/rffe_scan.dat`), as `tools/rffe_parse.py` of the Python repo does: a device matches exactly when
+type, bus, maker, product, revision, default and assigned USID all agree. The order:
+
+1. most devices matching exactly (the view shows it per card: "0552 · 19/21", matches of the devices the modem found);
+2. fewest maker/product ids the phone has and the card lacks;
+3. fewest route descriptors added, 4. fewest route mappings added, 5. the lowest card number.
+
+When the scan cannot be read, the RFFE steps are left out and the view says why.
+
+On the OnePlus 13 (card 0542, 43 cards), 8 cards route the six targets uniquely: 0550, 0551, 0552, 0681, 0682, 0850,
+0851, 0852. 0552 comes first (19 of 21 devices exact; 0550 and 0551 have 18, 068x at most 11, 085x 8). Card 0542
+with donor 0550 goes from 132 to 153 LTE CA combos, byte for byte the file the Python tool makes and the one tried on
+the phone. The build with 0552 has not been tried on the phone yet.
 
 ## Flow
 
@@ -70,8 +87,8 @@ override and restarting the modem brings it back.
 
 ## Limits
 
-- Tried on one phone and one card only: OnePlus 13 (SM8750, OxygenOS 16.0.10.600), card 0542, donor 0550. Other
-  phones, firmware builds and cards may behave differently.
+- Tried on one phone and one card only: OnePlus 13 (SM8750, OxygenOS 16.0.10.600), card 0542, donor 0550 (not yet
+  0552, the donor the app now picks first there). Other phones, firmware builds and cards may behave differently.
 - The phone only advertises the new combos. Whether the network actually schedules them has not been checked.
 - The donor's front end differs slightly from the base card's; the route matching is a structural inference, and the
   meaning of the rest of each descriptor has not been confirmed.

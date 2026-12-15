@@ -32,6 +32,7 @@ class RfCardDonorTest {
             .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
             .toMap()
         assertEquals(setOf("0540", "0541", "0542", "0543", "0550", "0551", "0552"), cards.keys)
+        // Without the phone's RFFE scan: the fallback order (fewest descriptors, mappings, card id).
         val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS)
         assertEquals("0550", choice.best!!.card)
         // The base itself is never a candidate; accepted ones rank first.
@@ -41,6 +42,45 @@ class RfCardDonorTest {
         assertEquals(59, byCard.getValue("0551").result.summary!!.mappingsAppended)
         assertEquals(43, byCard.getValue("0552").result.summary!!.descriptorsAppended)
         assertEquals(RfCardGenerator.DEFAULT_TARGETS, byCard.getValue("0540").result.missingTargets)
+    }
+
+    @Test
+    fun withThePhonesScanThe43CardsGive0552() {
+        // The ranking by RFFE match (rffe-all.tsv: 0552 has 19 of the phone's 21 devices exactly, 0550/0551 18,
+        // 068x at most 11, 085x 8). Accepted donors for the six targets on the phone: 8 of 42 (seen in the app,
+        // 2026-12-15).
+        val root = fixtures()
+        val folder = root.resolve("mbn-all")
+        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
+            .toMap()
+        assertEquals(43, cards.size)
+        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan)
+        assertNull(choice.scanProblem)
+        assertEquals(42, choice.ranked.size)
+        val accepted = choice.ranked.filter { it.result.accepted }
+        assertEquals(setOf("0550", "0551", "0552", "0681", "0682", "0850", "0851", "0852"), accepted.map { it.card }.toSet())
+        assertEquals("0552", choice.best!!.card)
+        assertEquals(19, choice.best!!.rffe!!.exactDeviceMatches)
+        assertEquals(21, choice.best!!.rffe!!.scanDevices)
+        // 0550 and 0551 tie on RFFE (18, 1 missing id) and on descriptors/mappings (42/59): the lower card first.
+        assertEquals(listOf("0552", "0550", "0551"), accepted.take(3).map { it.card })
+        // 0550's build is still the one on the phone.
+        val build0550 = accepted.first { it.card == "0550" }.result.efsRes!!
+        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_twca.dat")), build0550)
+    }
+
+    @Test
+    fun aScanThatDoesNotParseFallsBackToTheDescriptorOrder() {
+        val folder = fixtures().resolve("mbn")
+        val cards = listOf("0542", "0550", "0551", "0552").associateWith { Files.readAllBytes(folder.resolve("rf_config_${it}_0_0.mbn")) }
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, ByteArray(8))
+        assertEquals("short rffe_scan.dat", choice.scanProblem)
+        assertEquals(listOf("0550", "0551", "0552"), choice.ranked.map { it.card })
+        val unread = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, null, "EFS read refused")
+        assertEquals("EFS read refused", unread.scanProblem)
+        assertEquals("0550", unread.best!!.card)
     }
 
     @Test

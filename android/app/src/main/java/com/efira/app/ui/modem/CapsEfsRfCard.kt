@@ -77,12 +77,21 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var building by remember { mutableStateOf(false) }
     var buildError by remember { mutableStateOf<String?>(null) }
     var turn by remember { mutableStateOf(0) }
+    // rffe_scan.dat as read for the card number, kept for the donor choice; or why it could not be read.
+    var scanBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var scanError by remember { mutableStateOf<String?>(null) }
     val (targets, notTargets) = RfCardGenerator.parseTargets(targetsText)
 
     suspend fun look() {
         lookError = null
         try {
-            val scan = modem.efsRead(RfFrontEnds.SCAN, SCAN_MAX)
+            val scan = try {
+                modem.efsRead(RfFrontEnds.SCAN, SCAN_MAX).also { scanError = if (it == null) context.getString(R.string.efs_rfcard_scan_absent) else null }
+            } catch (failure: Exception) {
+                scanError = failure.message ?: failure.javaClass.simpleName
+                null
+            }
+            scanBytes = scan
             val found = scan?.let(RfFrontEnds::fromScan)?.card?.let(RfCardPhone::cardId)
             card = found
             resStat = found?.let { modem.efsStat(RfCardPhone.resPath(it)) }
@@ -95,13 +104,13 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     LaunchedEffect(visible, turn) { if (visible) look() }
 
     /** Reads the active card's MBN and, with [withDonors], every other card for the donor choice. Blocking. */
-    fun readCards(active: String, withDonors: Boolean): RfCardRead {
+    fun readCards(active: String, withDonors: Boolean, scan: ByteArray? = null, scanProblem: String? = null): RfCardRead {
         val listed = RfCardPhone.list()
         val basePath = listed[active] ?: throw java.io.IOException(context.getString(R.string.efs_rfcard_no_mbn, active))
         val paths = if (withDonors) listed.values else listOf(basePath)
         val mbns = RfCardPhone.read(paths)
         val base = mbns.getValue(basePath)
-        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets) else null
+        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem) else null
         return RfCardRead(active, base, choice)
     }
 
@@ -154,10 +163,12 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
             SmallButton(stringResource(R.string.efs_rfcard_defaults), enabled = !building) { targetsText = RfCardGenerator.DEFAULT_TARGETS.joinToString(", "); read = null; donor = null }
             AppButton(stringResource(R.string.efs_rfcard_build), {
                 val forCard = active ?: return@AppButton
+                val scan = scanBytes
+                val scanProblem = scanError
                 building = true
                 buildError = null
                 scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { readCards(forCard, withDonors = true) } }
+                    runCatching { withContext(Dispatchers.IO) { readCards(forCard, withDonors = true, scan, scanProblem) } }
                         .onSuccess { read = it; donor = it.choice?.best?.card }
                         .onFailure { read = null; donor = null; buildError = it.message ?: it.javaClass.simpleName }
                     building = false
@@ -182,9 +193,20 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
             } else {
                 Text(stringResource(R.string.efs_rfcard_donor), style = AppType.smMedium, color = colors.foreground, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
                 FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (candidate in accepted) ChoicePill(candidate.card == donor, candidate.card, { donor = candidate.card })
+                    for (candidate in accepted) {
+                        val rffe = candidate.rffe
+                        val label = if (rffe != null) stringResource(R.string.efs_rfcard_donor_rffe, candidate.card, rffe.exactDeviceMatches, rffe.scanDevices) else candidate.card
+                        ChoicePill(candidate.card == donor, label, { donor = candidate.card })
+                    }
                 }
-                EfsNote(stringResource(R.string.efs_rfcard_donor_note, accepted.size, choice.ranked.size))
+                val scanProblem = choice.scanProblem
+                if (scanProblem == null) {
+                    EfsNote(stringResource(R.string.efs_rfcard_donor_note, accepted.size, choice.ranked.size))
+                } else {
+                    EfsNote(stringResource(R.string.efs_rfcard_donor_note_noscan, accepted.size, choice.ranked.size))
+                    Problem(stringResource(R.string.efs_rfcard_scan_unused, scanProblem))
+                }
+                accepted.filter { it.rffeProblem != null }.forEach { Problem(stringResource(R.string.efs_rfcard_rffe_unread, it.card, it.rffeProblem.orEmpty())) }
             }
         }
         picked?.let { BuildSummary(it) }
