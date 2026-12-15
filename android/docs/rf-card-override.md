@@ -9,6 +9,25 @@ The generator (`modem/qc/rfcard/`) is a Kotlin port of
 `tools/res_twca_routes.py` and the helpers it uses. Everything below was measured on one phone; its
 `docs/findings.md` has the details.
 
+## How to use it
+
+1. Give the app root in the root manager (Magisk, KernelSU, SukiSU…).
+2. Open **Info**. On the modem pages the floating bar may be hidden: tap an empty part of the screen to show it,
+   then tap Info (the fourth button).
+3. Tap **EFS** in the top row, then **RF card** at the end of the second row. It shows the card in use and whether
+   `/rfc/<card>_0_res.dat` and `_0_cmn.dat` are there.
+4. Tap **Build**. The app reads every RF card in the modem partition and tries each as donor, which takes about
+   ten seconds on a OnePlus 13. Nothing is written yet. Each donor shows how many of the phone's RF front-end
+   devices it shares (`0552 · 19/21`); tap one to see its result.
+5. Tap the lock in the title bar (**Unlock editing**) and take the partition backup it offers (**Back up first**).
+   Keep a copy of the zip off the phone.
+6. First write the **stock pair** and tap **Restart the modem** in the row that appears. If both SIMs come back,
+   the phone accepts the override. Then **Write modified** and restart the modem again.
+7. To go back, **Remove override** and restart the modem.
+
+If the modem comes up without signal after a write, use step 7. The modem still answers in that state, so the
+files can be removed from the app.
+
 ## What the modem reads
 
 The modem picks an RF card (the board's RF layout: `0542` on a OnePlus 13) from the RF front-end devices it finds at
