@@ -117,9 +117,12 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * a new resource with the top voted paths (the donor's other values kept) is offered. The row takes the combination
  * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
- * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]). A row is accepted when every path pair between
- * two bands that are not low bands is one the base card's own rows show together, or when every path of those bands
- * has its LNA inputs in the cmn (none shared, as above).
+ * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]). A row is accepted only when every path pair
+ * between two bands that are not low bands is one the base card's own rows show together. Separate LNA inputs alone
+ * are not enough: on 0542, sig_paths 35 and 150 run through the same devices, yet the stock rows use 150 (147 for B1)
+ * only next to a high band (B41), and the donor does the same next to B7. A build that took a B7 + B3 pairing on LNA
+ * inputs alone picked 35, and FET's 28A-7A-3A with B28 as PCell crash-looped the modem (trm_rf_alloc.cpp:1696, bands
+ * 0x8000044; 2026-12-15 21:44).
  */
 class ResourceTranslator(
     private val baseResources: List<List<Int>>,
@@ -184,7 +187,6 @@ class ResourceTranslator(
 
     private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>) {
         val inputs: Set<Pair<Int, Int>> = paths.flatMapTo(HashSet()) { baseLna[it].orEmpty() }
-        val known: Boolean = paths.all { it in baseLna }
     }
 
     private fun options(band: Int, dv: List<Int>): Pair<List<Option>?, String?> {
@@ -230,7 +232,6 @@ class ResourceTranslator(
             if (depth == options.size) {
                 var unseen = 0
                 var unseenMid = 0
-                var unknownMid = 0
                 for ((i, j) in pairs) {
                     val left = chosen[i]!!
                     val right = chosen[j]!!
@@ -238,12 +239,9 @@ class ResourceTranslator(
                     var count = 0
                     for (p in left.paths) for (q in right.paths) if (pairKey(p, q) !in stockPairs) count++
                     unseen += count
-                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) {
-                        unseenMid += count
-                        if (count > 0 && !(left.known && right.known)) unknownMid += count
-                    }
+                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) unseenMid += count
                 }
-                val rank = intArrayOf(-unknownMid, -unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
+                val rank = intArrayOf(-unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
                 if (bestRank == null || compareRanks(rank, bestRank!!) > 0) {
                     bestRank = rank
                     best = chosen.map { it!! }
@@ -259,7 +257,7 @@ class ResourceTranslator(
         val rank = bestRank
         when {
             rank == null -> Translation(null, "every choice repeats a sig_path or an LNA input between two bands")
-            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs neither routed by the base card nor in its cmn")
+            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs the base card never routes together")
             else -> Translation(best!!.map { it.pick }, null)
         }
     }

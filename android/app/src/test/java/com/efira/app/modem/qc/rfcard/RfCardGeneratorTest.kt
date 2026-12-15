@@ -50,16 +50,16 @@ class RfCardGeneratorTest {
         assertTrue("rejected: ${result.rejections}", result.accepted)
         val efs = result.efsRes!!
         assertArrayEquals("EFS res differs from res_twca_routes.py", fixture("expected/0542_0_res_b28ulca.dat"), efs)
-        assertEquals(26999, efs.size)
-        assertEquals("e60ad081e5225175fabca4a3818b930172036108975740f4de1ef78ae84db614", sha256Hex(efs))
+        assertEquals(26848, efs.size)
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(efs))
     }
 
     @Test
     fun theDecompressedResMatchesToo() {
         // Checked on its own as well: if the zlib bytes ever differ, this says whether the content still agrees.
         val raw = build().raw!!
-        assertEquals(213562, raw.size)
-        assertEquals("c29d61a51895afb7acf585c8e63cc4cb2d5af5365c05041b494e75b2702ac298", sha256Hex(raw))
+        assertEquals(212894, raw.size)
+        assertEquals("6a0ec3d55e0692b4e6559d738fe2a3b613ba0e693cec3ad4a6424666181fbf44", sha256Hex(raw))
     }
 
     private fun assertSummary(expectedFile: String, result: RfCardGenerator.Result) {
@@ -131,21 +131,21 @@ class RfCardGeneratorTest {
 
     @Test
     fun theOriginalSixGiveThePythonBuild() {
-        // 41C-28A-3A, 8A-7A-7A-3A-3A (one) and 8A-3C-1A: the rest need B7 with four antennas or would share an LNA input.
+        // Only 8A-3C-1A is left: the others need B7 with four antennas or band pairs 0542 never routes together.
         val result = build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = false)
         assertArrayEquals(fixture("expected/0542_0_res_six.dat"), result.efsRes!!)
         assertSummary("expected/summary_six.json", result)
-        assertEquals(139, result.summary!!.lteAfter)
+        assertEquals(135, result.summary!!.lteAfter)
         // None of the six has a UL CA sub-variant without a unique row, so the option changes nothing.
-        assertEquals("7fc19fa2690d8afa60c7eaf9ca219f09e88fc74d6dfd74afb9bc5bee4888e78d", sha256Hex(build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = true).efsRes!!))
+        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = true).efsRes!!))
     }
 
     @Test
     fun donor0552GivesTheSameFile() {
         // The translation lands on the same 0542 resources from either international card.
         val result = build(donor = "0552")
-        assertEquals("e60ad081e5225175fabca4a3818b930172036108975740f4de1ef78ae84db614", sha256Hex(result.efsRes!!))
-        assertEquals(155, result.summary!!.lteAfter)
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(result.efsRes!!))
+        assertEquals(146, result.summary!!.lteAfter)
     }
 
     @Test
@@ -155,16 +155,14 @@ class RfCardGeneratorTest {
         val raw = result.raw!!
         val tables = routeNodeTables(raw)
         val resources = lteResources(raw)
-        assertEquals(150, resources.size)
+        assertEquals(149, resources.size)
         for ((a, b) in tables.mappings) {
             assertTrue(a < tables.descriptors.size)
             assertTrue("sr_rsrc_idx $b", b < resources.size)
         }
-        // Appended: B28 DL-only on 0542's paths 73/74, and B1 4RX with TX28 in the donor's slot order, both with the
-        // donor's first/tail values.
-        assertEquals(listOf(245, 244, 73, 0, 74, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 135, 31), resources[148])
-        assertEquals(listOf(120, 85, 21, 0, 23, 0, 147, 0, 18, 0, 28, 0, 255, 255, 255, 255, 138, 30), resources[149])
-        assertEquals(2, result.summary!!.resourcesAppended)
+        // The one appended resource: B28 DL-only on 0542's paths 73/74, first/tail values as the donor's.
+        assertEquals(listOf(245, 244, 73, 0, 74, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 135, 31), resources.last())
+        assertEquals(1, result.summary!!.resourcesAppended)
     }
 
     @Test
@@ -183,7 +181,7 @@ class RfCardGeneratorTest {
         val result = build(RfCardGenerator.ORIGINAL_TARGETS + "20A-8A", ulCa = false)
         assertTrue(result.accepted)
         assertEquals(listOf("20A-8A"), result.missingTargets)
-        assertEquals("7fc19fa2690d8afa60c7eaf9ca219f09e88fc74d6dfd74afb9bc5bee4888e78d", sha256Hex(result.efsRes!!))
+        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(result.efsRes!!))
     }
 
     @Test
@@ -214,7 +212,7 @@ class RfCardGeneratorTest {
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(1032).status)
         assertEquals("B13 sig_path 22 has no base counterpart", rejected.getValue(1033).reason)
         assertEquals("B2 sig_path 46 has no base counterpart", rejected.getValue(1034).reason)
-        assertEquals(listOf("7A-7A-3A-3A-1A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
+        assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
     }
 
     @Test
@@ -228,11 +226,11 @@ class RfCardGeneratorTest {
 
     @Test
     fun withoutUlCaTheUlCaSubVariantsAreLeftOut() {
-        // res_twca_routes.py without --ul-ca (run 2026-12-15): 148 LTE combos, EFS c074d206…; the 14 UL CA records
+        // res_twca_routes.py without --ul-ca (run 2026-12-15): 142 LTE combos, EFS c94ed6b4…; the 14 UL CA records
         // are left out as no_match.
         val result = build(ulCa = false)
-        assertEquals("c074d206f29b2b11b40c9b6f38f8c3367b5a571749db8d0452d66a96ec825b56", sha256Hex(result.efsRes!!))
-        assertEquals(148, result.summary!!.lteAfter)
+        assertEquals("c94ed6b4bbd306a7e7473432560d2ce42bdbd2f9629fdf50938e968979408f33", sha256Hex(result.efsRes!!))
+        assertEquals(142, result.summary!!.lteAfter)
         val noMatch = result.rejectedRecords.filter { it.status == MatchStatus.NO_MATCH }.map { it.recordIndex }.toSet()
         assertTrue(noMatch.containsAll(setOf(805, 806, 808, 809, 817, 818, 820, 821, 829, 851, 852, 854, 861, 870)))
     }
@@ -289,9 +287,21 @@ class RfCardGeneratorTest {
                 }
             }
         }
-        // The rows the cmn rules out: B7 56 next to B3 36 and the like, every choice for these five.
-        val clashing = result.rejectedRecords.filter { it.reason == "every choice repeats a sig_path or an LNA input between two bands" }
-        assertEquals(setOf(478, 479, 480, 1190, 1286), clashing.map { it.recordIndex }.toSet())
+    }
+
+    @Test
+    fun aB7PairingTheBaseNeverRoutesIsLeftOutEvenWithSeparateLnaInputs() {
+        // 2026-12-15 21:44 on the phone: a build that accepted mid/high-band pairings on separate LNA inputs alone took
+        // 28A-7A-3A from donor 0850 (B28 PCell, B3 on 35/38/41/43, B7 on 56/59). FET configured it and the modem
+        // crash-looped: trm_rf_alloc.cpp:1696 RF alloc returned FALSE for bands 0x8000044. With donor 0850 the build
+        // must be the one that ran clean on the phone before (EFS f218c1d7…, 162 LTE combos), without that combo.
+        val result = RfCardGenerator.generate(card("0542"), fixture("mbn-all/rf_config_0850_0_0.mbn"), all, ulCa = true)
+        assertEquals("f218c1d7e5ae405c0f646b8094a2ecd9e54e80f55314e1a97051f2ac2ea7f0f4", sha256Hex(result.efsRes!!))
+        assertEquals(162, result.summary!!.lteAfter)
+        assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "7A-3C-1A", "28A-7A-3A", "28A-7A-1A", "28A-7A"), result.unbuiltTargets)
+        // No built row pairs B7 with anything but what stock 0542 pairs it with: B7 is in none of them.
+        assertTrue(result.summary!!.targets.keys.none { "7A" in it })
+        assertTrue(build().summary!!.targets.keys.none { "7A" in it })
     }
 
     @Test

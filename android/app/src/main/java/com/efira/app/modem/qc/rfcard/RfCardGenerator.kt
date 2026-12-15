@@ -14,8 +14,8 @@ package com.efira.app.modem.qc.rfcard
  * points into the card's own LTE resources (field 5.31, its own sig_path numbering), so it is never copied: the
  * donor row is translated to the base card's resources by [ResourceTranslator], and a resource the base can express
  * but lacks is appended to 5.31. A sub-variant whose route does not match one donor row, or whose row the base card
- * cannot express (a path it has no counterpart for, or bands that would share an LNA input in its cmn), is left out
- * and listed; the rest is built. The base card's own records, descriptors, mappings and resources stay as they are
+ * cannot express (a path it has no counterpart for, mid/high-band paths it never routes together, or bands that
+ * would share an LNA input in its cmn), is left out and listed; the rest is built. The base card's own records, descriptors, mappings and resources stay as they are
  * and in order; only appended to. New route rows are inserted where they sort ([rowBandKey]), not appended: the
  * modem finds a row with a lower-bound search over the table in that order, so a row out of order is never found and
  * the RF allocation for its combo fails (TRM then takes the modem down). The build checks the order and that the
@@ -42,7 +42,7 @@ object RfCardGenerator {
 
     /**
      * What the RF card view starts with: every combo above. Sub-variants the phone's card cannot route (B7 with four
-     * antennas on 0542, or bands that would share an LNA input) are left out of the build and listed, not built.
+     * antennas on 0542, or band pairs 0542 never routes together) are left out of the build and listed, not built.
      */
     val DEFAULT_TARGETS: List<String> = ORIGINAL_TARGETS + B28_TARGETS
 
