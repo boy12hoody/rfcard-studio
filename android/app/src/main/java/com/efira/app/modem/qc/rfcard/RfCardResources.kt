@@ -1,0 +1,252 @@
+package com.efira.app.modem.qc.rfcard
+
+/**
+ * The LTE single-radio resources of RES field 5 and the choice of one for each component of a new route row.
+ * Ported from qcom-rfcard-efs-override (GPL-3.0) tools/res_twca_routes.py (LOW_BANDS, resource_values,
+ * encode_resource, lte_resources, resource_paths, resource_shape, route_usage, top_path, ResourceTranslator).
+ *
+ * A route ID is a field 6.3 mapping (bg_info_idx, sr_rsrc_idx). The first index is a field 6.1 descriptor; the second
+ * indexes field 5.31 (QSH trace 2026-12-15: LTE reads 5.31, NR 5.61; 5.32 counts 5.31). A 5.31 entry is an outer
+ * field 1 holding an inner field 1 of 18 packed varints: v[2], v[4], v[6], v[8] are the RX0–3 sig_paths, v[10] and
+ * v[12] TX0–1, 255 = unused. The sig_paths are the card's own numbering, so a donor's resource is never copied.
+ */
+
+/** LTE bands below 1 GHz (res_twca_routes.py LOW_BANDS): their path pairs do not count against a translated row. */
+val LOW_BANDS: Set<Int> = setOf(5, 8, 12, 13, 14, 17, 18, 19, 20, 26, 28, 29, 71)
+
+/** A field 5.31 entry's 18 values (res_twca_routes.py resource_values). */
+fun resourceValues(entry: ByteArray): List<Int> {
+    val outer = field(protobufFields(entry), 1).valueBytes
+    val packed = field(protobufFields(outer), 1).valueBytes
+    val values = ArrayList<Int>()
+    var pos = 0
+    while (pos < packed.size) {
+        var value = 0L
+        var shift = 0
+        while (true) {
+            if (pos >= packed.size || shift >= 35) throw IllegalArgumentException("invalid varint in a 5.31 entry")
+            val byte = packed[pos++].toInt() and 0xFF
+            value = value or ((byte and 0x7F).toLong() shl shift)
+            if (byte and 0x80 == 0) break
+            shift += 7
+        }
+        values.add(value.toInt())
+    }
+    if (values.size != 18) throw IllegalArgumentException("resource entry has ${values.size} values instead of 18")
+    return values
+}
+
+/** res_twca_routes.py encode_resource: the payload of one field 5.31. */
+fun encodeResource(values: List<Int>): ByteArray {
+    val packed = values.fold(ByteArray(0)) { acc, v -> acc + encodeVarint(v.toLong()) }
+    val inner = byteArrayOf(0x0A) + encodeVarint(packed.size.toLong()) + packed
+    return byteArrayOf(0x0A) + encodeVarint(inner.size.toLong()) + inner
+}
+
+/** Field 5.31's entries as values (res_twca_routes.py lte_resources); 5.32 must count them. */
+fun lteResources(raw: ByteArray): List<List<Int>> {
+    val entries = protobufFields(field(protobufFields(raw), 5).valueBytes)
+    val payloads = entries.filter { it.number == 31 }.map { it.valueBytes }
+    if (field(entries, 32).valueVarint != payloads.size.toLong()) throw IllegalArgumentException("field 5.32 does not count field 5.31")
+    val values = payloads.map(::resourceValues)
+    if (values.zip(payloads).any { (v, payload) -> !encodeResource(v).contentEquals(payload) }) {
+        throw IllegalArgumentException("field 5.31 entry does not re-encode to the same bytes")
+    }
+    return values
+}
+
+/** The sig_paths a resource uses, RX then TX (res_twca_routes.py resource_paths). */
+fun resourcePaths(values: List<Int>): List<Int> = (2 until 14 step 2).map { values[it] }.filter { it != 255 }
+
+/** (RX paths, TX paths) (res_twca_routes.py resource_shape). */
+fun resourceShape(values: List<Int>): Pair<Int, Int> =
+    (2 until 10 step 2).count { values[it] != 255 } to (10 until 14 step 2).count { values[it] != 255 }
+
+fun descriptorBand(descriptor: ByteKey): Int = u16le(descriptor.bytes, 0) / 4
+
+/** A resource picked for a component: an index into the base 5.31, or the values of a new entry. */
+class ResourcePick private constructor(val index: Int?, val values: List<Int>?) {
+    companion object {
+        fun existing(index: Int) = ResourcePick(index, null)
+        fun new(values: List<Int>) = ResourcePick(null, values)
+    }
+}
+
+/**
+ * res_twca_routes.py ResourceTranslator: picks the base card's 5.31 resources for a donor route row.
+ *
+ * The donor is the same phone family with more receive paths configured; its rows say how the phone pairs bands.
+ * Its sig_paths are translated by votes learned from what both cards carry: for every descriptor both cards route,
+ * base and donor resources with the same first/tail values and the same used slots are aligned slot by slot. A donor
+ * path with no vote has no base counterpart (B7's third and fourth antenna on 0542), and a row using it is dropped.
+ * Every base resource of a component's band and shape is a candidate; when none is fully consistent with the votes,
+ * a new resource with the top voted paths (the donor's other values kept) is offered. The row takes the combination
+ * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
+ * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
+ * repeat. A row is accepted only when every path pair between two bands that are not low bands is one the base
+ * card's own rows show together.
+ */
+class ResourceTranslator(
+    private val baseResources: List<List<Int>>,
+    private val donorDescriptors: List<ByteKey>,
+    private val donorMappings: List<Pair<Int, Int>>,
+    private val donorResources: List<List<Int>>,
+    baseDescriptors: List<ByteKey>,
+    baseMappings: List<Pair<Int, Int>>,
+    baseRows: Map<Int, List<List<Int>>>,
+    donorRows: Map<Int, List<List<Int>>>,
+) {
+    /** (band, donor path) → base path → votes. */
+    private val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
+
+    /** (band, RX count, TX count) → base resources, ascending. */
+    private val candidates = HashMap<Triple<Int, Int, Int>, MutableList<Int>>()
+
+    /** Path pairs (low path, high path) the base routes in one row between two bands. */
+    private val stockPairs = HashSet<Long>()
+    private val cache = HashMap<List<Int>, Translation>()
+
+    class Translation(val picks: List<ResourcePick>?, val reason: String?)
+
+    init {
+        val (baseUse, baseBands) = routeUsage(baseDescriptors, baseMappings, baseRows)
+        val (donorUse, _) = routeUsage(donorDescriptors, donorMappings, donorRows)
+        for ((descriptor, baseIndexes) in baseUse) {
+            val band = descriptorBand(descriptor)
+            for (x in donorUse[descriptor].orEmpty()) {
+                val dv = donorResources[x]
+                for (b in baseIndexes) {
+                    val bv = baseResources[b]
+                    if (dv.subList(0, 2) != bv.subList(0, 2) || dv.subList(16, 18) != bv.subList(16, 18)) continue
+                    if ((2 until 14 step 2).any { (bv[it] == 255) != (dv[it] == 255) }) continue
+                    for (k in 2 until 14 step 2) {
+                        if (bv[k] == 255) continue
+                        val counter = votes.getOrPut(band to dv[k]) { HashMap() }
+                        counter[bv[k]] = (counter[bv[k]] ?: 0) + 1
+                    }
+                }
+            }
+        }
+        for (b in baseBands.keys.sorted()) {
+            for (band in baseBands.getValue(b).sorted()) {
+                val (rx, tx) = resourceShape(baseResources[b])
+                candidates.getOrPut(Triple(band, rx, tx)) { mutableListOf() }.add(b)
+            }
+        }
+        for (table in baseRows.values) {
+            for (row in table) {
+                val parts = row.dropLast(1).map { r ->
+                    descriptorBand(baseDescriptors[baseMappings[r].first]) to resourcePaths(baseResources[baseMappings[r].second])
+                }
+                for (i in parts.indices) for (j in i + 1 until parts.size) {
+                    if (parts[i].first == parts[j].first) continue
+                    for (p in parts[i].second) for (q in parts[j].second) stockPairs.add(pairKey(p, q))
+                }
+            }
+        }
+    }
+
+    private class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>)
+
+    private fun options(band: Int, dv: List<Int>): Pair<List<Option>?, String?> {
+        val slots = (2 until 14 step 2).filter { dv[it] != 255 }
+        for (k in slots) if (votes[band to dv[k]] == null) return null to "B$band sig_path ${dv[k]} has no base counterpart"
+        val tops = slots.associateWith { topPath(votes.getValue(band to dv[it])) }
+        val (rx, tx) = resourceShape(dv)
+        val result = ArrayList<Option>()
+        for (b in candidates[Triple(band, rx, tx)].orEmpty()) {
+            val bv = baseResources[b]
+            val mismatches = slots.count { bv[it] !in votes.getValue(band to dv[it]) }
+            val score = slots.count { bv[it] == tops.getValue(it) } +
+                (if (bv.subList(0, 2) == dv.subList(0, 2)) 2 else 0) + (if (bv.subList(16, 18) == dv.subList(16, 18)) 1 else 0)
+            result.add(Option(score, mismatches, ResourcePick.existing(b), resourcePaths(bv)))
+        }
+        if (result.none { it.mismatches == 0 }) {
+            val values = dv.toMutableList()
+            for (k in slots) values[k] = tops.getValue(k)
+            result.add(Option(-1, 0, ResourcePick.new(values), resourcePaths(values)))
+        }
+        return result to null
+    }
+
+    /** The picks for each component of [donorRow] (terminator included), or why the row cannot be expressed. */
+    fun translate(donorRow: List<Int>): Translation = cache.getOrPut(donorRow) {
+        val bands = ArrayList<Int>()
+        val options = ArrayList<List<Option>>()
+        for (routeId in donorRow.dropLast(1)) {
+            val (a, b) = donorMappings[routeId]
+            val band = descriptorBand(donorDescriptors[a])
+            val (choices, reason) = options(band, donorResources[b])
+            if (choices == null) return@getOrPut Translation(null, reason)
+            bands.add(band)
+            options.add(choices)
+        }
+        val pairs = ArrayList<Pair<Int, Int>>()
+        for (i in bands.indices) for (j in i + 1 until bands.size) if (bands[i] != bands[j]) pairs.add(i to j)
+        // itertools.product order: the last component varies fastest; a later combination wins only when strictly better.
+        var bestRank: IntArray? = null
+        var best: List<Option>? = null
+        val chosen = arrayOfNulls<Option>(options.size)
+        fun visit(depth: Int) {
+            if (depth == options.size) {
+                var unseen = 0
+                var unseenMid = 0
+                for ((i, j) in pairs) {
+                    val left = chosen[i]!!.paths
+                    val right = chosen[j]!!.paths
+                    if (left.any { it in right }) return
+                    var count = 0
+                    for (p in left) for (q in right) if (pairKey(p, q) !in stockPairs) count++
+                    unseen += count
+                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) unseenMid += count
+                }
+                val rank = intArrayOf(-unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
+                if (bestRank == null || compareRanks(rank, bestRank!!) > 0) {
+                    bestRank = rank
+                    best = chosen.map { it!! }
+                }
+                return
+            }
+            for (option in options[depth]) {
+                chosen[depth] = option
+                visit(depth + 1)
+            }
+        }
+        visit(0)
+        val rank = bestRank
+        when {
+            rank == null -> Translation(null, "every choice repeats a sig_path between two bands")
+            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs the base card never routes together")
+            else -> Translation(best!!.map { it.pick }, null)
+        }
+    }
+
+    companion object {
+        private fun pairKey(p: Int, q: Int): Long = if (p <= q) (p.toLong() shl 32) or q.toLong() else (q.toLong() shl 32) or p.toLong()
+
+        private fun compareRanks(a: IntArray, b: IntArray): Int {
+            for (i in a.indices) if (a[i] != b[i]) return a[i].compareTo(b[i])
+            return 0
+        }
+
+        /** The most voted path; the lower path number on a tie (res_twca_routes.py top_path). */
+        internal fun topPath(counter: Map<Int, Int>): Int =
+            counter.entries.minWith(compareBy<Map.Entry<Int, Int>>({ -it.value }, { it.key })).key
+
+        /** Descriptor → resources it maps to in the route rows; resource → bands using it (res_twca_routes.py route_usage). */
+        internal fun routeUsage(
+            descriptors: List<ByteKey>,
+            mappings: List<Pair<Int, Int>>,
+            rows: Map<Int, List<List<Int>>>,
+        ): Pair<Map<ByteKey, Set<Int>>, Map<Int, Set<Int>>> {
+            val byDescriptor = HashMap<ByteKey, MutableSet<Int>>()
+            val bands = HashMap<Int, MutableSet<Int>>()
+            for (table in rows.values) for (row in table) for (routeId in row.dropLast(1)) {
+                val (a, b) = mappings[routeId]
+                byDescriptor.getOrPut(descriptors[a]) { HashSet() }.add(b)
+                bands.getOrPut(b) { HashSet() }.add(descriptorBand(descriptors[a]))
+            }
+            return byDescriptor to bands
+        }
+    }
+}

@@ -411,3 +411,57 @@ fun matchTargets(
     }
     return matches
 }
+
+/**
+ * The modem's sort key of a route row (res_twca_routes.py row_band_key): the band of each component, in row order.
+ * Every stock card keeps each route table in this order, and the modem finds a row with a lower-bound binary search
+ * over it (rfc_ca_bg_entries_binary_search), so a row out of order is never found.
+ */
+fun rowBandKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> =
+    row.dropLast(1).map { routeId -> u16le(descriptors[mappings[routeId].first].bytes, 0) / 4 }
+
+/** Python's tuple order on band keys. */
+internal fun compareBandKeys(a: List<Int>, b: List<Int>): Int {
+    for (i in 0 until minOf(a.size, b.size)) {
+        if (a[i] != b[i]) return a[i].compareTo(b[i])
+    }
+    return a.size.compareTo(b.size)
+}
+
+/** The modem's search: lower bound with mid = (lo + hi) / 2 (res_twca_routes.py lower_bound). */
+internal fun lowerBound(keys: List<List<Int>>, key: List<Int>): Int {
+    var lo = 0
+    var hi = keys.size
+    while (lo < hi) {
+        val mid = (lo + hi) / 2
+        if (compareBandKeys(keys[mid], key) < 0) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
+
+internal fun upperBound(keys: List<List<Int>>, key: List<Int>): Int {
+    var lo = 0
+    var hi = keys.size
+    while (lo < hi) {
+        val mid = (lo + hi) / 2
+        if (compareBandKeys(keys[mid], key) <= 0) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
+
+/** Rows whose key sorts before the previous row's (res_twca_routes.py band_order_inversions). */
+fun bandOrderInversions(table: List<List<Int>>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> {
+    val keys = table.map { rowBandKey(it, descriptors, mappings) }
+    return (1 until keys.size).filter { compareBandKeys(keys[it], keys[it - 1]) < 0 }
+}
+
+/** Whether the modem's lower-bound search lands in the run of equal keys that holds [rowIndex]. */
+fun reachable(table: List<List<Int>>, rowIndex: Int, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): Boolean {
+    val keys = table.map { rowBandKey(it, descriptors, mappings) }
+    var position = lowerBound(keys, keys[rowIndex])
+    while (position < keys.size && compareBandKeys(keys[position], keys[rowIndex]) == 0) {
+        if (position == rowIndex) return true
+        position++
+    }
+    return false
+}

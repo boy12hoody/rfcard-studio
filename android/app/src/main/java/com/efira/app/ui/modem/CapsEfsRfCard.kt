@@ -74,7 +74,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var looked by remember { mutableStateOf(false) }
     var lookError by remember { mutableStateOf<String?>(null) }
     var targetsText by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")) }
-    var ulCa by rememberSaveable { mutableStateOf(true) }
+    var ulCa by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_UL_CA) }
     var read by remember { mutableStateOf<RfCardRead?>(null) }
     var donor by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
@@ -301,7 +301,19 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
         if (summary.ulCaRecords > 0) {
             Line(stringResource(R.string.efs_rfcard_ul_ca_line), stringResource(R.string.efs_rfcard_ul_ca_value, summary.ulCaRecords, summary.ulCaRouteRows))
         }
+        if (summary.resourcesAppended > 0) {
+            Line(stringResource(R.string.efs_rfcard_resources), stringResource(R.string.efs_rfcard_arrow, summary.resourcesBefore, summary.resourcesAfter))
+        }
         Line(stringResource(R.string.efs_rfcard_size), stringResource(R.string.efs_rfcard_bytes, result.efsRes!!.size))
+        if (result.unbuiltTargets.isNotEmpty() || result.missingTargets.isNotEmpty()) {
+            Line(stringResource(R.string.efs_rfcard_unbuilt), (result.unbuiltTargets + result.missingTargets).joinToString(", "))
+        }
+        if (result.rejectedRecords.isNotEmpty()) {
+            // "B7 sig_path 101 has no base counterpart", "9 mid/high-band sig_path pairs …": grouped without the numbers.
+            val reasons = result.rejectedRecords.groupingBy { it.reason.replace(LEFT_OUT_NUMBER, "#") }.eachCount()
+            EfsNote(stringResource(R.string.efs_rfcard_left_out, result.rejectedRecords.size) + "\n" +
+                reasons.entries.joinToString("\n") { (reason, count) -> "$count × $reason" })
+        }
         for ((target, variants) in summary.targets) {
             Text(
                 stringResource(R.string.efs_rfcard_target_line, target, variants.size),
@@ -321,6 +333,9 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
 private fun componentsOf(field: Int): Int = com.efira.app.modem.qc.rfcard.TABLE_FOR_COMPONENTS.entries.firstOrNull { it.value == field }?.key ?: field
 
 private const val REASONS_SHOWN = 4
+
+/** The path number or pair count in a left-out sub-variant's reason. */
+private val LEFT_OUT_NUMBER = Regex("""(?<=sig_path )\d+|^\d+(?= mid)""")
 
 /** Largest rffe_scan.dat read: the RF front end's limit is the same order (a few kB). */
 private const val SCAN_MAX = 65_536

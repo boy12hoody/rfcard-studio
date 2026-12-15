@@ -13,10 +13,12 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * The combo generator against the OnePlus 13's firmware: base card 0542, donor 0550 and the six default targets
- * must give the RES the phone runs now (res_twca_routes.py's output with the metadata byte dropped; 153 LTE
- * combos on 0xB0CD). The expected numbers come from the Python tool's summary.json in the fixture folder, never
- * from this port. Fixtures as in [RfCardMbnTest]: EFIRA_RFCARD_FIXTURES, skipped when it is not set.
+ * The combo generator against the OnePlus 13's firmware: base card 0542 with donor 0550 (or 0552) must give
+ * res_twca_routes.py's output with the metadata byte dropped. Route rows go in band order; the second index of each
+ * new mapping is a 0542 field 5.31 resource picked by translating the donor row, never the donor's own index (the
+ * earlier builds copied it: a175d7cb… and bc9fcb65… read 5.31 out of range). The expected numbers come from the
+ * Python tool's summary.json in the fixture folder or its run (2026-12-15), never from this port. Fixtures as in
+ * [RfCardMbnTest]: EFIRA_RFCARD_FIXTURES, skipped when it is not set.
  */
 class RfCardGeneratorTest {
 
@@ -31,54 +33,73 @@ class RfCardGeneratorTest {
 
     private fun card(id: String): ByteArray = fixture("mbn/rf_config_${id}_0_0.mbn")
 
-    private fun build(targets: List<String> = RfCardGenerator.ORIGINAL_TARGETS) =
-        RfCardGenerator.generate(card("0542"), card("0550"), targets)
+    private val all = RfCardGenerator.ORIGINAL_TARGETS + RfCardGenerator.B28_TARGETS
+
+    private fun build(targets: List<String> = all, ulCa: Boolean = true, donor: String = "0550") =
+        RfCardGenerator.generate(card("0542"), card(donor), targets, ulCa)
 
     @Test
-    fun card0542WithDonor0550GivesThePhonesResByteForByte() {
+    fun theDefaultsAreTheTwelveWithUlCa() {
+        assertEquals(all, RfCardGenerator.DEFAULT_TARGETS)
+        assertTrue(RfCardGenerator.DEFAULT_UL_CA)
+    }
+
+    @Test
+    fun card0542WithDonor0550GivesThePythonResByteForByte() {
         val result = build()
         assertTrue("rejected: ${result.rejections}", result.accepted)
         val efs = result.efsRes!!
-        assertArrayEquals("EFS res differs from the file on the phone", fixture("expected/0542_0_res_twca.dat"), efs)
-        assertEquals(27284, efs.size)
-        assertEquals("3d51723ed9594c917485ecf4a1b550514706a0261fe34c676653e0f542cf8456", sha256Hex(efs))
+        assertArrayEquals("EFS res differs from res_twca_routes.py", fixture("expected/0542_0_res_b28ulca.dat"), efs)
+        assertEquals(26848, efs.size)
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(efs))
     }
 
     @Test
     fun theDecompressedResMatchesToo() {
         // Checked on its own as well: if the zlib bytes ever differ, this says whether the content still agrees.
-        val result = build()
-        val raw = result.raw!!
-        assertEquals(213909, raw.size)
-        assertEquals("4c0d4909a5343c348a86a8ec76483e33a8af94d3d3db4843ef475a0b26d407fb", sha256Hex(raw))
-        assertArrayEquals(raw, RfCardZlib.decompress(result.efsRes!!, 5))
+        val raw = build().raw!!
+        assertEquals(212894, raw.size)
+        assertEquals("6a0ec3d55e0692b4e6559d738fe2a3b613ba0e693cec3ad4a6424666181fbf44", sha256Hex(raw))
     }
 
-    @Test
-    fun theSummaryMatchesThePythonSummary() {
-        val expected = JSONObject(String(fixture("expected/summary.json"), Charsets.UTF_8))
-        val result = build()
+    private fun assertSummary(expectedFile: String, result: RfCardGenerator.Result) {
+        val expected = JSONObject(String(fixture(expectedFile), Charsets.UTF_8))
         val summary = result.summary!!
         assertEquals(expected.getInt("lte_before"), summary.lteBefore)
         assertEquals(expected.getInt("lte_added"), summary.lteAdded)
         assertEquals(expected.getInt("lte_after"), summary.lteAfter)
         assertEquals(expected.getInt("field6_descriptors_before"), summary.descriptorsBefore)
         assertEquals(expected.getInt("field6_descriptors_after"), summary.descriptorsAfter)
-        assertEquals(expected.getInt("field6_descriptors_appended"), summary.descriptorsAppended)
         assertEquals(expected.getInt("route_mappings_before"), summary.mappingsBefore)
         assertEquals(expected.getInt("route_mappings_after"), summary.mappingsAfter)
-        assertEquals(expected.getInt("route_mappings_appended"), summary.mappingsAppended)
+        assertEquals(expected.getInt("lte_resources_before"), summary.resourcesBefore)
+        assertEquals(expected.getInt("lte_resources_after"), summary.resourcesAfter)
         assertEquals(expected.getInt("route_rows_reused_from_base"), summary.routeRowsReusedFromBase)
         assertEquals(expected.getInt("route_rows_reused_from_added"), summary.routeRowsReusedFromAdded)
         assertEquals(expected.getInt("target_records"), summary.targetRecords)
+        assertEquals(expected.getInt("ul_ca_records"), summary.ulCaRecords)
+        assertEquals(expected.getInt("ul_ca_route_rows"), summary.ulCaRouteRows)
         assertEquals(expected.getInt("raw_size"), summary.rawSize)
         assertEquals(expected.getString("metadata_byte"), "0x%02X".format(summary.metadataByte))
         assertEquals(expected.getInt("dat_size"), result.mbnRes!!.size)
         assertEquals(expected.getString("dat_sha256"), sha256Hex(result.mbnRes!!))
+        assertEquals(expected.getString("efs_sha256"), sha256Hex(result.efsRes!!))
 
         val rows = expected.getJSONObject("route_rows_appended")
         assertEquals(rows.keyList().toSet(), summary.routeRowsAppended.keys.map(Int::toString).toSet())
         for (key in rows.keyList()) assertEquals("field $key", rows.getInt(key), summary.routeRowsAppended.getValue(key.toInt()))
+
+        val unbuilt = expected.getJSONArray("targets_not_built")
+        assertEquals((0 until unbuilt.length()).map { unbuilt.getString(it) }, result.unbuiltTargets)
+        val dropped = expected.getJSONArray("dropped_records")
+        assertEquals(dropped.length(), result.rejectedRecords.size)
+        for (i in 0 until dropped.length()) {
+            val w = dropped.getJSONObject(i)
+            val g = result.rejectedRecords[i]
+            assertEquals("dropped #$i", w.getString("target"), g.target)
+            assertEquals("dropped #$i", w.getInt("donor_record_index"), g.recordIndex)
+            assertEquals("dropped #$i", w.getString("reason"), g.reason)
+        }
 
         val targets = expected.getJSONObject("targets")
         assertEquals(targets.keyList().toSet(), summary.targets.keys)
@@ -104,107 +125,142 @@ class RfCardGeneratorTest {
     }
 
     @Test
-    fun aTargetTheDonorLacksIsRejectedNotSkipped() {
-        // Card 0550 has no 20A-8A record (checked with res_cht5cc.py read_card, 2026-12-15).
-        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "20A-8A")
-        assertFalse(result.accepted)
-        assertNull(result.efsRes)
-        assertNull(result.summary)
-        assertEquals(listOf("20A-8A"), result.missingTargets)
-        assertTrue(result.rejections.joinToString(), result.rejections.any { "20A-8A" in it })
+    fun theSummaryMatchesThePythonSummary() {
+        assertSummary("expected/summary_b28ulca.json", build())
     }
 
     @Test
-    fun a66A2ATargetIsRejectedBecauseNoneOfItsRoutesIsUnique() {
+    fun theOriginalSixGiveThePythonBuild() {
+        // Only 8A-3C-1A is left: the others need B7 with four antennas or band pairs 0542 never routes together.
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = false)
+        assertArrayEquals(fixture("expected/0542_0_res_six.dat"), result.efsRes!!)
+        assertSummary("expected/summary_six.json", result)
+        assertEquals(135, result.summary!!.lteAfter)
+        // None of the six has a UL CA sub-variant without a unique row, so the option changes nothing.
+        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = true).efsRes!!))
+    }
+
+    @Test
+    fun donor0552GivesTheSameFile() {
+        // The translation lands on the same 0542 resources from either international card.
+        val result = build(donor = "0552")
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(result.efsRes!!))
+        assertEquals(146, result.summary!!.lteAfter)
+    }
+
+    @Test
+    fun everyNewMappingPointsIntoTheBaseResources() {
+        // The bug this replaces: the donor's second index copied over, 68 of 101 new mappings past 0542's 148 entries.
+        val result = build()
+        val raw = result.raw!!
+        val tables = routeNodeTables(raw)
+        val resources = lteResources(raw)
+        assertEquals(149, resources.size)
+        for ((a, b) in tables.mappings) {
+            assertTrue(a < tables.descriptors.size)
+            assertTrue("sr_rsrc_idx $b", b < resources.size)
+        }
+        // The one appended resource: B28 DL-only on 0542's paths 73/74, first/tail values as the donor's.
+        assertEquals(listOf(245, 244, 73, 0, 74, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 135, 31), resources.last())
+        assertEquals(1, result.summary!!.resourcesAppended)
+    }
+
+    @Test
+    fun b7WithFourAntennasIsLeftOut() {
+        // 0542 has B7 sig_paths for two antennas only (55/58, 56/59); the donor's third and fourth have no counterpart.
+        val result = build()
+        val b7 = result.rejectedRecords.filter { it.reason.startsWith("B7 sig_path ") && it.reason.endsWith(" has no base counterpart") }
+        assertEquals(24, b7.size)
+        assertTrue("28A-7A" in result.unbuiltTargets)
+        assertTrue(b7.all { it.status == null })
+    }
+
+    @Test
+    fun aTargetTheDonorLacksIsListedAndTheRestBuilt() {
+        // Card 0550 has no 20A-8A record (checked with res_cht5cc.py read_card, 2026-12-15).
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "20A-8A", ulCa = false)
+        assertTrue(result.accepted)
+        assertEquals(listOf("20A-8A"), result.missingTargets)
+        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(result.efsRes!!))
+    }
+
+    @Test
+    fun a66A2ATargetIsLeftOutBecauseNoneOfItsRoutesIsUnique() {
         // Card 0550 does carry 66A-2A, but res_twca_routes.py match_targets finds no unique route for it:
         // record 387 no_match, 388 multiple [414, 416], 389 multiple [66, 67] (run 2026-12-15).
-        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "66A-2A")
-        assertFalse(result.accepted)
-        assertNull(result.efsRes)
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + "66A-2A", ulCa = false)
+        assertTrue(result.accepted)
         assertEquals(emptyList<String>(), result.missingTargets)
-        val rejected = result.rejectedRecords.associateBy { it.recordIndex }
+        assertTrue("66A-2A" in result.unbuiltTargets)
+        val rejected = result.rejectedRecords.filter { it.target == "66A-2A" }.associateBy { it.recordIndex }
         assertEquals(setOf(387, 388, 389), rejected.keys)
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(387).status)
         assertEquals(listOf(414, 416), rejected.getValue(388).hits)
-        assertEquals(listOf(66, 67), rejected.getValue(389).hits)
+        assertEquals("multiple [66, 67]", rejected.getValue(389).reason)
     }
 
     @Test
-    fun anAmbiguousOrUnmatchedRouteIsRejected() {
-        // Statuses from res_twca_routes.py match_targets on card 0550 (run 2026-12-15):
-        // 48A record 434 multiple [39, 40]; 40D record 613 unsupported_mimo; 13A-2A record 1032 no_match,
-        // 1033 unique [295], 1034 unique [54].
-        val result = build(RfCardGenerator.ORIGINAL_TARGETS + listOf("48A", "40D", "13A-2A"))
-        assertFalse(result.accepted)
-        assertEquals(emptyList<String>(), result.missingTargets)
+    fun anAmbiguousUnmatchedOrUnroutableRouteIsLeftOut() {
+        // res_twca_routes.py on card 0550 (run 2026-12-15): 48A record 434 multiple [39, 40]; 40D record 613
+        // unsupported_mimo; 13A-2A record 1032 no_match, 1033 and 1034 unique but B13/B2 paths 0542 does not have.
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS + listOf("48A", "40D", "13A-2A"), ulCa = false)
+        assertTrue(result.accepted)
         val rejected = result.rejectedRecords.associateBy { it.recordIndex }
-        assertEquals(setOf(434, 613, 1032), rejected.keys)
         assertEquals(MatchStatus.MULTIPLE, rejected.getValue(434).status)
         assertEquals(listOf(39, 40), rejected.getValue(434).hits)
         assertEquals(MatchStatus.UNSUPPORTED_MIMO, rejected.getValue(613).status)
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(1032).status)
-        assertEquals(3, result.rejections.size)
+        assertEquals("B13 sig_path 22 has no base counterpart", rejected.getValue(1033).reason)
+        assertEquals("B2 sig_path 46 has no base counterpart", rejected.getValue(1034).reason)
+        assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
     }
 
     @Test
     fun aDonorWithoutTheTargetsIsRejected() {
-        // res_twca_routes.py with donor 0540: "donor route matching failed: missing=[all six]".
-        val result = RfCardGenerator.generate(card("0542"), card("0540"), RfCardGenerator.ORIGINAL_TARGETS)
+        // res_twca_routes.py with donor 0540: "nothing to build: missing=[all six]".
+        val result = build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = false, donor = "0540")
         assertFalse(result.accepted)
+        assertNull(result.efsRes)
         assertEquals(RfCardGenerator.ORIGINAL_TARGETS, result.missingTargets)
     }
 
-    // ---- B28 targets and UL CA ----
-    // Expected values from res_twca_routes.py --ul-ca (qcom-rfcard-efs-override, 2026-12-15) on the same MBNs,
-    // its res.dat put through dat_to_efs.py; never from this port.
-
     @Test
-    fun theOriginalSixAreUnchangedWithUlCa() {
-        // None of the six has a UL CA sub-variant without a unique row, so the option changes nothing.
-        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.ORIGINAL_TARGETS, ulCa = true)
-        assertEquals("3d51723ed9594c917485ecf4a1b550514706a0261fe34c676653e0f542cf8456", sha256Hex(result.efsRes!!))
-        assertEquals(0, result.summary!!.ulCaRecords)
+    fun withoutUlCaTheUlCaSubVariantsAreLeftOut() {
+        // res_twca_routes.py without --ul-ca (run 2026-12-15): 142 LTE combos, EFS c94ed6b4…; the 14 UL CA records
+        // are left out as no_match.
+        val result = build(ulCa = false)
+        assertEquals("c94ed6b4bbd306a7e7473432560d2ce42bdbd2f9629fdf50938e968979408f33", sha256Hex(result.efsRes!!))
+        assertEquals(142, result.summary!!.lteAfter)
+        val noMatch = result.rejectedRecords.filter { it.status == MatchStatus.NO_MATCH }.map { it.recordIndex }.toSet()
+        assertTrue(noMatch.containsAll(setOf(805, 806, 808, 809, 817, 818, 820, 821, 829, 851, 852, 854, 861, 870)))
     }
 
     @Test
-    fun b28TargetsNeedUlCa() {
-        // Without --ul-ca Python stops: 14 records no_match, every one with UL on two components.
-        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.DEFAULT_TARGETS)
-        assertFalse(result.accepted)
-        assertEquals(14, result.rejectedRecords.size)
-        assertTrue(result.rejectedRecords.all { it.status == MatchStatus.NO_MATCH && it.expression.split(";A[1]").size - 1 >= 2 })
-        assertEquals(
-            setOf(805, 806, 808, 809, 817, 818, 820, 821, 829, 851, 852, 854, 861, 870),
-            result.rejectedRecords.map { it.recordIndex }.toSet(),
-        )
+    fun everyRouteTableStaysInBandOrderAndEveryAddedRowIsFound() {
+        // The modem finds a row with a lower-bound search over the table in band order (QSH trace 2026-12-15:
+        // probes 38, 19, 9, 14, 17, 18 for B3+B7 over 76 rows). Rows appended out of order were never found, and
+        // FET's 28A-7A-3A then crash-looped the modem (trm_rf_alloc.cpp:1696, bands 0x8000044).
+        val result = build()
+        val tables = routeNodeTables(result.raw!!)
+        val rows = routeFields(result.raw!!)
+        for ((number, table) in rows) {
+            assertEquals("field $number", emptyList<Int>(), bandOrderInversions(table, tables.descriptors, tables.mappings))
+        }
+        for ((target, variants) in result.summary!!.targets) {
+            for (v in variants) {
+                assertTrue("$target row ${v.finalRow}", reachable(rows.getValue(v.donorField), v.finalRow, tables.descriptors, tables.mappings))
+            }
+        }
+        val keys = rows.getValue(38).map { rowBandKey(it, tables.descriptors, tables.mappings) }
+        assertEquals(listOf(3, 7), keys[lowerBound(keys, listOf(3, 7))])
     }
 
     @Test
-    fun b28TargetsWithUlCaMatchPythonByteForByte() {
-        val result = RfCardGenerator.generate(card("0542"), card("0550"), RfCardGenerator.DEFAULT_TARGETS, ulCa = true)
-        assertTrue("rejected: ${result.rejections}", result.accepted)
-        val summary = result.summary!!
-        assertEquals(132, summary.lteBefore)
-        assertEquals(184, summary.lteAfter)
-        assertEquals(14, summary.ulCaRecords)
-        assertEquals(28, summary.ulCaRouteRows)
-        assertEquals(60, summary.descriptorsAppended)
-        assertEquals(101, summary.mappingsAppended)
-        assertEquals(mapOf(40 to 46, 38 to 12, 44 to 8), summary.routeRowsAppended)
-        assertEquals("3af7c3aba5d1356d81ed20abc46b644acf1a5582c4d2c506c585e15144258c6e", sha256Hex(result.efsRes!!))
-        // A UL CA record goes into the RRC table once even though it brings two rows.
-        val b28737 = summary.targets.getValue("28A-7A")
-        assertEquals(4, b28737.size)
-        assertEquals(3, b28737.map { it.rrcRecordSha256 }.distinct().size)
-    }
-
-    @Test
-    fun donor0552GivesItsOwnPythonOutput() {
-        val result = RfCardGenerator.generate(card("0542"), card("0552"), RfCardGenerator.DEFAULT_TARGETS, ulCa = true)
-        assertTrue("rejected: ${result.rejections}", result.accepted)
-        assertEquals(184, result.summary!!.lteAfter)
-        assertEquals(61, result.summary!!.descriptorsAppended)
-        assertEquals("176971c4c5af1b71927e5b58aeb03b03634a332c64ac266b01d2dda3c41b67e0", sha256Hex(result.efsRes!!))
+    fun resourcesRoundTrip() {
+        val values = listOf(135, 85, 55, 0, 58, 0, 56, 0, 59, 0, 255, 255, 255, 255, 255, 255, 138, 30)
+        assertEquals(values, resourceValues(encodeResource(values)))
+        assertEquals(listOf(55, 58, 56, 59), resourcePaths(values))
+        assertEquals(4 to 0, resourceShape(values))
     }
 
     @Test

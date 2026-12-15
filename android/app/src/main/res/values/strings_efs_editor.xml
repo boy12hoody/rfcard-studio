@@ -141,7 +141,7 @@
     <string name="efs_rfcard_bad_targets">Not combos: %1$s</string>
     <string name="efs_rfcard_defaults">Defaults</string>
     <string name="efs_rfcard_ul_ca">Include UL CA</string>
-    <string name="efs_rfcard_ul_ca_hint">Combos with UL on two bands: the donor\'s route for each band that takes the UL path is copied too. Off leaves those sub-variants out, and the build stops if one is asked for.</string>
+    <string name="efs_rfcard_ul_ca_hint">Combos with UL on two bands: the donor\'s route for each band that takes the UL path is taken too. Off leaves those sub-variants out.</string>
     <string name="efs_rfcard_ul_ca_line">UL CA</string>
     <string name="efs_rfcard_ul_ca_value">%1$d records · %2$d route rows</string>
     <string name="efs_rfcard_build">Build</string>
@@ -161,6 +161,9 @@
     <string name="efs_rfcard_rows">Route rows added</string>
     <string name="efs_rfcard_rows_of">%1$d components: +%2$d</string>
     <string name="efs_rfcard_size">New res</string>
+    <string name="efs_rfcard_resources">LTE resources (5.31)</string>
+    <string name="efs_rfcard_unbuilt">Not built</string>
+    <string name="efs_rfcard_left_out">%1$d sub-variants left out (the card cannot route them):</string>
     <string name="efs_rfcard_bytes">%1$d B</string>
     <string name="efs_rfcard_target_line">%1$s · %2$d variants</string>
     <string name="efs_rfcard_write_title">Write</string>

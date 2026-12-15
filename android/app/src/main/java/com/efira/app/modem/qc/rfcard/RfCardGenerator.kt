@@ -7,18 +7,23 @@ package com.efira.app.modem.qc.rfcard
  *
  * For every donor RRC record of a target combo ("sub-variant": the same combo with UL on a different component,
  * or different antennas), the route row is found by its signature — band, UL presence, DL MIMO, UL/DL bandwidth
- * of each component (see [matchTargets]). Every sub-variant must match exactly one donor row, or nothing is built
- * and [Result.rejections] says why. With `ulCa`, a sub-variant with UL on two bands instead takes the donor's row for
- * each band that takes the UL path ([ulCaRows]), and only when those rows are the clean one-per-band set. The donor's descriptors are copied verbatim, so a new route is the donor
- * card's route. The base card's own records, rows, descriptors and mappings stay as they are and in order; only
- * appended to.
+ * of each component (see [matchTargets]). With `ulCa`, a sub-variant with UL on two bands instead takes the donor's
+ * row for each band that takes the UL path ([ulCaRows]), and only when those rows are the clean one-per-band set.
+ *
+ * A route ID is a mapping (descriptor, sr_rsrc_idx): the descriptor is copied from the donor, but the second index
+ * points into the card's own LTE resources (field 5.31, its own sig_path numbering), so it is never copied: the
+ * donor row is translated to the base card's resources by [ResourceTranslator], and a resource the base can express
+ * but lacks is appended to 5.31. A sub-variant whose route does not match one donor row, or whose row the base card
+ * cannot express (a path it has no counterpart for, or mid/high-band paths it never routes together), is left out
+ * and listed; the rest is built. The base card's own records, descriptors, mappings and resources stay as they are
+ * and in order; only appended to. New route rows are inserted where they sort ([rowBandKey]), not appended: the
+ * modem finds a row with a lower-bound search over the table in that order, so a row out of order is never found and
+ * the RF allocation for its combo fails (TRM then takes the modem down). The build checks the order and that the
+ * search finds every row.
  */
 object RfCardGenerator {
 
-    /**
-     * res_twca_routes.py TARGETS: the Taiwan LTE CA combos the port was written for. Built from 0542 + 0550, this
-     * is the RES checked on the phone (EFS layout SHA-256 3d51723e…).
-     */
+    /** res_twca_routes.py TARGETS: the Taiwan LTE CA combos the port was written for. */
     val ORIGINAL_TARGETS: List<String> = listOf(
         "8A-7A-7A-3A-3A",
         "7A-7A-3A-3A-1A",
@@ -30,12 +35,19 @@ object RfCardGenerator {
 
     /**
      * B28 combos. The China card 0542 has no LTE CA with B28 at all (only 28A alone), while FET and TWM sites often
-     * carry B28 with B7, B3 or B1. All six fit both carriers' channels.
+     * carry B28 with B7, B3 or B1. All six fit both carriers' channels; the donor (the international card) says how
+     * the phone pairs B28 with the others.
      */
     val B28_TARGETS: List<String> = listOf("28A-7A-3A", "28A-7A-1A", "28A-3A-1A", "28A-7A", "28A-3A", "28A-1A")
 
-    /** What the RF card view starts with. */
+    /**
+     * What the RF card view starts with: every combo above. Sub-variants the phone's card cannot route (B7 with four
+     * antennas on 0542, or band pairs 0542 never routes together) are left out of the build and listed, not built.
+     */
     val DEFAULT_TARGETS: List<String> = ORIGINAL_TARGETS + B28_TARGETS
+
+    /** UL CA on by default: the B28 combos' UL CA sub-variants are most of what 0542 can take of them. */
+    const val DEFAULT_UL_CA: Boolean = true
 
     /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
     private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
@@ -62,16 +74,20 @@ object RfCardGenerator {
         val finalRouteIds: List<Int>,
     )
 
-    /** A donor record that kept the build from happening. */
+    /**
+     * A donor record left out of the build (res_twca_routes.py summary["dropped_records"]): its route did not match
+     * exactly one donor row ([status] says how, [hits] lists the rows), or the matched row could not be expressed in
+     * the base card's resources ([status] null).
+     */
     class RejectedRecord(
         val target: String,
         val recordIndex: Int,
         val expression: String,
-        val status: MatchStatus,
-        /** The donor rows that matched: none, or more than one. */
+        val status: MatchStatus?,
         val hits: List<Int>,
+        val reason: String,
     ) {
-        override fun toString(): String = "$target record $recordIndex ($expression): ${status.label} $hits"
+        override fun toString(): String = "$target record $recordIndex ($expression): $reason"
     }
 
     /** The numbers of res_twca_routes.py's summary.json, for an accepted build. */
@@ -97,9 +113,13 @@ object RfCardGenerator {
         val ulCaRecords: Int = 0,
         /** Route matches of those records (summary "ul_ca_route_rows"). */
         val ulCaRouteRows: Int = 0,
+        /** Field 5.31 LTE resources before and after (summary "lte_resources_before" / "_after"). */
+        val resourcesBefore: Int = 0,
+        val resourcesAfter: Int = 0,
     ) {
         val descriptorsAppended: Int get() = descriptorsAfter - descriptorsBefore
         val mappingsAppended: Int get() = mappingsAfter - mappingsBefore
+        val resourcesAppended: Int get() = resourcesAfter - resourcesBefore
         val targetRecords: Int get() = targets.values.sumOf { variants -> variants.map { it.rrcRecordSha256 }.distinct().size }
     }
 
@@ -107,7 +127,7 @@ object RfCardGenerator {
         val targets: List<String>,
         /** Targets the donor has no RRC record for. */
         val missingTargets: List<String>,
-        /** Donor records whose route did not match exactly one row. */
+        /** Donor records left out, each with why (summary "dropped_records"). */
         val rejectedRecords: List<RejectedRecord>,
         /** Every reason nothing was built; empty when [efsRes] is there. */
         val rejections: List<String>,
@@ -118,6 +138,8 @@ object RfCardGenerator {
         val efsRes: ByteArray?,
         /** The new RES protobuf, decompressed (Python's -res.protobuf). */
         val raw: ByteArray?,
+        /** Targets the donor has records for, none of which went in (summary "targets_not_built"). */
+        val unbuiltTargets: List<String> = emptyList(),
     ) {
         val accepted: Boolean get() = efsRes != null
     }
@@ -129,22 +151,35 @@ object RfCardGenerator {
         records: List<RejectedRecord> = emptyList(),
     ) = Result(targets, missing, records, reasons, null, null, null, null)
 
+    /** The matched donor row of a [TargetMatch] and the base resources picked for it. */
+    private class Planned(val match: TargetMatch, val picks: List<ResourcePick>)
+
     /**
-     * Builds the new RES of [baseMbn] with [targets] taken from [donorMbn]. Never throws on card content: a card
-     * that cannot be parsed, a target the donor lacks or a route that does not match exactly one donor row comes
-     * back as a [Result] without output. The internal consistency checks of res_twca_routes.py still throw
-     * [IllegalStateException]: they mean the port itself went wrong.
+     * Builds the new RES of [baseMbn] with [targets] taken from [donorMbn] (res_twca_routes.py main). A sub-variant
+     * goes in only when its donor route matched exactly one row and that row could be expressed in the base card's
+     * resources ([ResourceTranslator]); the others are listed in [Result.rejectedRecords], and a target with none
+     * left in [Result.unbuiltTargets]. Nothing is built only when no sub-variant is left. Never throws on card
+     * content; the internal consistency checks of res_twca_routes.py still throw [IllegalStateException]: they mean
+     * the port itself went wrong.
      */
-    fun generate(baseMbn: ByteArray, donorMbn: ByteArray, targets: List<String> = DEFAULT_TARGETS, ulCa: Boolean = false): Result {
+    fun generate(baseMbn: ByteArray, donorMbn: ByteArray, targets: List<String> = DEFAULT_TARGETS, ulCa: Boolean = DEFAULT_UL_CA): Result {
         val base: CardRes
         val donorRaw: ByteArray
         val donor: RouteIndex
-        val matches: List<TargetMatch>
+        val allMatches: List<TargetMatch>
+        val baseTables: RouteNodeTables
+        val baseRows: LinkedHashMap<Int, List<List<Int>>>
+        val baseResources: List<List<Int>>
+        val donorResources: List<List<Int>>
         try {
             base = readCard(baseMbn)
             donorRaw = readCard(donorMbn).raw
             donor = routeIndex(donorRaw)
-            matches = matchTargets(donorRaw, targets, donor, ulCa)
+            allMatches = matchTargets(donorRaw, targets, donor, ulCa)
+            baseTables = routeNodeTables(base.raw)
+            baseRows = routeFields(base.raw)
+            baseResources = lteResources(base.raw)
+            donorResources = lteResources(donorRaw)
         } catch (error: IllegalArgumentException) {
             return rejected(targets, listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
@@ -158,68 +193,92 @@ object RfCardGenerator {
         if (!RfCardMbn.rebuildSegment(base.parsed, mapOf(baseResPath to base.dat)).contentEquals(base.segment)) {
             return rejected(targets, listOf("base MCFG segment round trip failed"))
         }
+        val translator = ResourceTranslator(
+            baseResources, donor.descriptors, donor.mappings, donorResources,
+            baseTables.descriptors, baseTables.mappings, baseRows, donor.rows,
+        )
 
-        val found = matches.map { it.target }.toSet()
+        // A sub-variant (RRC record) goes in only when every one of its donor rows matched and translated.
+        val dropped = LinkedHashMap<ByteKey, RejectedRecord>()
+        val plannedAll = ArrayList<Planned?>()
+        for (match in allMatches) {
+            if (match.status != MatchStatus.UNIQUE && match.status != MatchStatus.UL_CA) {
+                dropped.putIfAbsent(match.record, RejectedRecord(match.target, match.recordIndex, match.expression, match.status, match.hits, "${match.status.label} ${match.hits.pyList()}"))
+                plannedAll.add(null)
+                continue
+            }
+            val translation = translator.translate(donor.rows.getValue(match.field)[match.donorRow!!])
+            if (translation.picks == null) {
+                dropped.putIfAbsent(match.record, RejectedRecord(match.target, match.recordIndex, match.expression, null, match.hits, translation.reason!!))
+            }
+            plannedAll.add(translation.picks?.let { Planned(match, it) })
+        }
+        val planned = plannedAll.filterNotNull().filter { it.match.record !in dropped }
+        val found = allMatches.map { it.target }.toSet()
+        val kept = planned.map { it.match.target }.toSet()
         val missing = targets.filter { it !in found }
-        val invalid = matches.filter { it.status != MatchStatus.UNIQUE && it.status != MatchStatus.UL_CA }
-            .map { RejectedRecord(it.target, it.recordIndex, it.expression, it.status, it.hits) }
-        if (missing.isNotEmpty() || invalid.isNotEmpty()) {
-            val reasons = mutableListOf<String>()
+        val unbuilt = targets.filter { it in found && it !in kept }
+        if (planned.isEmpty()) {
+            val reasons = mutableListOf("nothing to build")
             if (missing.isNotEmpty()) reasons.add("donor has no record of: ${missing.joinToString(", ")}")
-            invalid.forEach { reasons.add(it.toString()) }
-            return rejected(targets, reasons, missing, invalid)
+            dropped.values.forEach { reasons.add(it.toString()) }
+            return rejected(targets, reasons, missing, dropped.values.toList())
         }
+        val matches = planned.map { it.match }
 
-        val baseTables = try {
-            routeNodeTables(base.raw)
-        } catch (error: IllegalArgumentException) {
-            return rejected(targets, listOf("base route tables could not be read: ${error.message}"))
-        }
-        val baseRows = routeFields(base.raw)
         val descriptors = baseTables.descriptors.toMutableList()
         val mappings = baseTables.mappings.toMutableList()
+        val resources = baseResources.toMutableList()
         val finalRows = LinkedHashMap<Int, MutableList<List<Int>>>()
         baseRows.forEach { (number, table) -> finalRows[number] = table.toMutableList() }
         val appendedRows = LinkedHashMap<Int, MutableList<List<Int>>>() // Python's defaultdict, insertion order
         val descriptorLookup = HashMap<ByteKey, Int>()
         descriptors.forEachIndexed { index, d -> descriptorLookup.putIfAbsent(d, index) }
-        val mappingLookup = HashMap<Pair<ByteKey, ByteKey>, Int>()
-        mappings.forEachIndexed { index, (a, b) -> mappingLookup.putIfAbsent(descriptors[a] to descriptors[b], index) }
-        val canonicalLookup = HashMap<Pair<Int, CanonicalRow>, Int>()
-        val routeOrigin = HashMap<Pair<Int, CanonicalRow>, String>()
+        val resourceLookup = HashMap<List<Int>, Int>()
+        resources.forEachIndexed { index, v -> resourceLookup.putIfAbsent(v, index) }
+        val mappingLookup = HashMap<Pair<ByteKey, Int>, Int>()
+        mappings.forEachIndexed { index, (a, b) -> mappingLookup.putIfAbsent(descriptors[a] to b, index) }
+        val canonicalLookup = HashMap<Pair<Int, ResourceRow>, Int>()
+        val routeOrigin = HashMap<Pair<Int, ResourceRow>, String>()
         for ((number, table) in finalRows) {
             for ((rowIndex, row) in table.withIndex()) {
-                val key = number to canonicalRow(row, descriptors, mappings)
+                val key = number to resourceRow(row, descriptors, mappings, resources)
                 canonicalLookup.putIfAbsent(key, rowIndex)
                 routeOrigin.putIfAbsent(key, "base")
             }
         }
 
-        fun descriptorIndex(raw: ByteKey): Int = descriptorLookup[raw] ?: run {
-            descriptors.add(raw)
-            (descriptors.size - 1).also { descriptorLookup[raw] = it }
-        }
-
         val finalRowOf = IntArray(matches.size)
         val routeStatusOf = arrayOfNulls<String>(matches.size)
-        for ((m, match) in matches.withIndex()) {
+        val expectedOf = arrayOfNulls<ResourceRow>(matches.size)
+        for ((m, plan) in planned.withIndex()) {
+            val match = plan.match
             val number = match.field
             val donorRow = donor.rows.getValue(number)[match.donorRow!!]
-            val key = number to canonicalRow(donorRow, donor.descriptors, donor.mappings)
+            val picked = plan.picks.map { pick ->
+                pick.index ?: resourceLookup[pick.values!!] ?: run {
+                    resources.add(pick.values!!)
+                    (resources.size - 1).also { resourceLookup[pick.values] = it }
+                }
+            }
+            val parts = donorRow.dropLast(1).zip(picked).map { (routeId, b) -> donor.descriptors[donor.mappings[routeId].first] to b }
+            val expected = ResourceRow(parts.map { (d, b) -> d to resources[b] }, donorRow.last())
+            expectedOf[m] = expected
+            val key = number to expected
             val existing = canonicalLookup[key]
             if (existing != null) {
                 finalRowOf[m] = existing
                 routeStatusOf[m] = if (routeOrigin[key] == "base") "existing_base" else "reused_added"
                 continue
             }
-            val routeIds = donorRow.dropLast(1).map { donorRouteId ->
-                val (donorA, donorB) = donor.mappings[donorRouteId]
-                val rawPair = donor.descriptors[donorA] to donor.descriptors[donorB]
-                mappingLookup[rawPair] ?: run {
-                    val baseA = descriptorIndex(rawPair.first)
-                    val baseB = descriptorIndex(rawPair.second)
-                    mappings.add(baseA to baseB)
-                    (mappings.size - 1).also { mappingLookup[rawPair] = it }
+            val routeIds = parts.map { (descriptor, b) ->
+                mappingLookup[descriptor to b] ?: run {
+                    val a = descriptorLookup[descriptor] ?: run {
+                        descriptors.add(descriptor)
+                        (descriptors.size - 1).also { descriptorLookup[descriptor] = it }
+                    }
+                    mappings.add(a to b)
+                    (mappings.size - 1).also { mappingLookup[descriptor to b] = it }
                 }
             }
             val newRow = routeIds + donorRow.last()
@@ -229,6 +288,32 @@ object RfCardGenerator {
             routeStatusOf[m] = "added"
             canonicalLookup[key] = finalRowOf[m]
             routeOrigin[key] = "added"
+        }
+
+        // res_twca_routes.py main: put every added row where it sorts (after rows with an equal key), renumber.
+        for ((number, table) in baseRows) {
+            if (bandOrderInversions(table, descriptors, mappings).isNotEmpty()) {
+                return rejected(targets, listOf("base route field $number is not in band order; cannot insert rows into it"))
+            }
+        }
+        val positionOf = HashMap<Int, Pair<Map<Pair<Boolean, Int>, Int>, Int>>() // tag (added?, index) → final index
+        for ((number, added) in appendedRows) {
+            val baseCount = baseRows[number]?.size ?: 0
+            val tags = MutableList(baseCount) { false to it }
+            val merged = (baseRows[number] ?: emptyList()).toMutableList()
+            for ((k, row) in added.withIndex()) {
+                val keys = merged.map { rowBandKey(it, descriptors, mappings) }
+                val at = upperBound(keys, rowBandKey(row, descriptors, mappings))
+                merged.add(at, row)
+                tags.add(at, true to k)
+            }
+            finalRows[number] = merged
+            positionOf[number] = tags.withIndex().associate { (index, tag) -> tag to index } to baseCount
+        }
+        for ((m, match) in matches.withIndex()) {
+            val (positions, baseCount) = positionOf[match.field] ?: continue
+            val old = finalRowOf[m]
+            finalRowOf[m] = positions.getValue(if (old < baseCount) false to old else true to old - baseCount)
         }
 
         val newField6 = replaceFields(
@@ -244,11 +329,11 @@ object RfCardGenerator {
         val baseField5Entries = protobufFields(baseField5)
         val replacements = LinkedHashMap<Int, Any>()
         val pendingInserts = mutableListOf<Triple<Int, Int, ByteArray>>()
-        for ((number, table) in appendedRows) {
-            val payload = concat(table.map(::u16Row))
+        for (number in appendedRows.keys) {
+            val payload = concat(finalRows.getValue(number).map(::u16Row))
             val existing = baseField5Entries.filter { it.number == number }
             if (existing.isNotEmpty()) {
-                replacements[number] = existing[0].valueBytes + payload
+                replacements[number] = payload
             } else {
                 // res_twca_routes.py main: a table the base lacks goes after the highest lower table it has.
                 val lower = TABLE_FOR_COMPONENTS.values.filter { candidate ->
@@ -258,9 +343,14 @@ object RfCardGenerator {
                 pendingInserts.add(Triple(lower.max(), number, payload))
             }
         }
+        val newResources = resources.size > baseResources.size
+        if (newResources) replacements[32] = resources.size.toLong()
         var newField5 = if (replacements.isNotEmpty()) replaceFields(baseField5, replacements) else baseField5
         for ((existingNumber, newNumber, payload) in pendingInserts) {
             newField5 = insertAfter(newField5, existingNumber, newNumber, payload)
+        }
+        if (newResources) {
+            newField5 = insertRepeatedAfter(newField5, 31, resources.drop(baseResources.size).map(::encodeResource))
         }
 
         val baseRecords = base.records
@@ -281,25 +371,33 @@ object RfCardGenerator {
         // res_twca_routes.py main's validation, check for check.
         check(rrcRecords(newRaw) == records) { "RRC append validation failed" }
         val checkTables = routeNodeTables(newRaw)
+        val checkResources = lteResources(newRaw)
         check(checkTables.descriptors.take(baseTables.descriptors.size) == baseTables.descriptors) { "original descriptors changed" }
         check(checkTables.mappings.take(baseTables.mappings.size) == baseTables.mappings) { "original mappings changed" }
-        check(checkTables.descriptors == descriptors && checkTables.mappings == mappings) { "route table round trip failed" }
+        check(checkResources.take(baseResources.size) == baseResources) { "original 5.31 resources changed" }
+        check(checkTables.descriptors == descriptors && checkTables.mappings == mappings && checkResources == resources) { "route table round trip failed" }
+        for ((a, b) in checkTables.mappings.drop(baseTables.mappings.size)) {
+            check(a < checkTables.descriptors.size && b < checkResources.size) { "a new mapping points outside field 6.1 or 5.31" }
+        }
         val checkRows = routeFields(newRaw)
         check(checkRows == finalRows) { "route rows changed during protobuf rebuild" }
         for ((number, table) in baseRows) {
-            check(checkRows.getValue(number).take(table.size) == table) { "original route field $number changed" }
+            val addedAt = positionOf[number]?.first?.filterKeys { it.first }?.values?.toSet() ?: emptySet()
+            val keptRows = checkRows.getValue(number).filterIndexed { index, _ -> index !in addedAt }
+            check(keptRows == table) { "original route field $number changed" }
+        }
+        for ((number, table) in checkRows) {
+            check(bandOrderInversions(table, checkTables.descriptors, checkTables.mappings).isEmpty()) {
+                "route field $number is out of band order"
+            }
         }
         for ((m, match) in matches.withIndex()) {
-            val row = checkRows.getValue(match.field)[finalRowOf[m]]
-            val expected = canonicalRow(donor.rows.getValue(match.field)[match.donorRow!!], donor.descriptors, donor.mappings)
-            check(canonicalRow(row, checkTables.descriptors, checkTables.mappings) == expected) {
-                "route descriptor mismatch for ${match.target}"
+            check(reachable(checkRows.getValue(match.field), finalRowOf[m], checkTables.descriptors, checkTables.mappings)) {
+                "route row for ${match.target} would not be found by the modem's search"
             }
-            for (routeId in row.dropLast(1)) {
-                val (a, b) = checkTables.mappings[routeId]
-                check(a < checkTables.descriptors.size && b < checkTables.descriptors.size) {
-                    "dangling descriptor in route ID $routeId"
-                }
+            val row = checkRows.getValue(match.field)[finalRowOf[m]]
+            check(resourceRow(row, checkTables.descriptors, checkTables.mappings, checkResources) == expectedOf[m]) {
+                "route mismatch for ${match.target}"
             }
         }
         val oldTop = protobufFields(base.raw)
@@ -343,8 +441,28 @@ object RfCardGenerator {
             rawSize = newRaw.size,
             ulCaRecords = matches.filter { it.status == MatchStatus.UL_CA }.map { it.record }.distinct().size,
             ulCaRouteRows = matches.count { it.status == MatchStatus.UL_CA },
+            resourcesBefore = baseResources.size,
+            resourcesAfter = resources.size,
         )
-        return Result(targets, emptyList(), emptyList(), emptyList(), summary, dat, RfCardMbn.toEfs(dat), newRaw)
+        return Result(targets, missing, dropped.values.toList(), emptyList(), summary, dat, RfCardMbn.toEfs(dat), newRaw, unbuilt)
+    }
+
+    /** A route row by what it routes (res_twca_routes.py resource_row): (descriptor, resource values) per component. */
+    data class ResourceRow(val parts: List<Pair<ByteKey, List<Int>>>, val terminator: Int)
+
+    private fun resourceRow(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>, resources: List<List<Int>>) =
+        ResourceRow(row.dropLast(1).map { mappings[it].let { (a, b) -> descriptors[a] to resources[b] } }, row.last())
+
+    /** Python's list repr: "[414, 416]". */
+    private fun List<Int>.pyList(): String = joinToString(", ", "[", "]")
+
+    /** Appends length-delimited fields [number] right after its last occurrence (res_twca_routes.py insert_repeated_after). */
+    internal fun insertRepeatedAfter(data: ByteArray, number: Int, payloads: List<ByteArray>): ByteArray {
+        val entries = protobufFields(data).filter { it.number == number }
+        if (entries.isEmpty()) throw IllegalArgumentException("field $number not found")
+        val position = entries.last().end
+        val encoded = concat(payloads.map { encodeVarint((number.toLong() shl 3) or 2) + encodeVarint(it.size.toLong()) + it })
+        return data.copyOfRange(0, position) + encoded + data.copyOfRange(position, data.size)
     }
 
     /**

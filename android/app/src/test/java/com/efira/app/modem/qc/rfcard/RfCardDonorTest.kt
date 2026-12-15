@@ -13,8 +13,9 @@ import java.util.Base64
 
 /**
  * Donor choice and the phone listing. The fixture test uses the OnePlus 13's cards 0540–0552 (EFIRA_RFCARD_FIXTURES,
- * skipped when it is not set). Reference numbers from res_twca_routes.py with base 0542 (run 2026-12-15):
- * donor 0550 and 0551 append 42 descriptors and 59 mappings each, 0552 appends 43 and 59, 0540 lacks all six targets.
+ * skipped when it is not set). Reference numbers from res_twca_routes.py with base 0542 (run 2026-12-15, resources
+ * translated to 0542's 5.31): with the six targets donors 0550, 0551 and 0552 each build 8A-3C-1A's 3 sub-variants,
+ * appending 1 descriptor and 1 mapping; 0540 lacks all six targets.
  */
 class RfCardDonorTest {
 
@@ -38,17 +39,18 @@ class RfCardDonorTest {
         // The base itself is never a candidate; accepted ones rank first.
         assertEquals(listOf("0550", "0551", "0552", "0540", "0541", "0543"), choice.ranked.map { it.card })
         val byCard = choice.ranked.associateBy { it.card }
-        assertEquals(42, byCard.getValue("0551").result.summary!!.descriptorsAppended)
-        assertEquals(59, byCard.getValue("0551").result.summary!!.mappingsAppended)
-        assertEquals(43, byCard.getValue("0552").result.summary!!.descriptorsAppended)
+        assertEquals(1, byCard.getValue("0551").result.summary!!.descriptorsAppended)
+        assertEquals(1, byCard.getValue("0551").result.summary!!.mappingsAppended)
+        assertEquals(1, byCard.getValue("0552").result.summary!!.descriptorsAppended)
+        assertEquals(3, byCard.getValue("0552").result.summary!!.targetRecords)
         assertEquals(RfCardGenerator.ORIGINAL_TARGETS, byCard.getValue("0540").result.missingTargets)
     }
 
     @Test
     fun withThePhonesScanThe43CardsGive0552() {
         // The ranking by RFFE match (rffe-all.tsv: 0552 has 19 of the phone's 21 devices exactly, 0550/0551 18,
-        // 068x at most 11, 085x 8). Accepted donors for the six targets on the phone: 8 of 42 (seen in the app,
-        // 2026-12-15).
+        // 068x at most 11, 085x 8). Donors that build any of the six (res_twca_routes.py over the 42, 2026-12-15):
+        // 055x, 068x, 085x.
         val root = fixtures()
         val folder = root.resolve("mbn-all")
         val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
@@ -60,30 +62,31 @@ class RfCardDonorTest {
         assertNull(choice.scanProblem)
         assertEquals(42, choice.ranked.size)
         val accepted = choice.ranked.filter { it.result.accepted }
-        assertEquals(setOf("0550", "0551", "0552", "0681", "0682", "0850", "0851", "0852"), accepted.map { it.card }.toSet())
+        assertEquals(setOf("0550", "0551", "0552", "0680", "0681", "0682", "0850", "0851", "0852"), accepted.map { it.card }.toSet())
         assertEquals("0552", choice.best!!.card)
         assertEquals(19, choice.best!!.rffe!!.exactDeviceMatches)
         assertEquals(21, choice.best!!.rffe!!.scanDevices)
-        // 0550 and 0551 tie on RFFE (18, 1 missing id) and on descriptors/mappings (42/59): the lower card first.
+        // 0550 and 0551 tie on RFFE (18, 1 missing id), sub-variants and descriptors/mappings: the lower card first.
         assertEquals(listOf("0552", "0550", "0551"), accepted.take(3).map { it.card })
-        // 0550's build is still the one on the phone.
+        // 085x builds more of the six (15 sub-variants, with 41C) but matches 8 devices: it ranks after 055x.
+        assertEquals(15, accepted.first { it.card == "0850" }.result.summary!!.targetRecords)
         val build0550 = accepted.first { it.card == "0550" }.result.efsRes!!
-        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_twca.dat")), build0550)
+        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_six.dat")), build0550)
     }
 
     @Test
     fun withB28AndUlCaThePhonesScanStillGives0552() {
         // The view's defaults (the six plus the B28 combos, UL CA on). 0552 still has the best RFFE match, and its
-        // build is res_twca_routes.py --ul-ca's (EFS layout SHA-256 from the Python run, 2026-12-15).
+        // build is res_twca_routes.py --ul-ca's, the same file as with 0550 (EFS layout SHA-256 from the Python run).
         val root = fixtures()
         val folder = root.resolve("mbn")
         val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
             .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
             .toMap()
         val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
-        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan, ulCa = true)
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS + RfCardGenerator.B28_TARGETS, scan, ulCa = true)
         assertEquals(listOf("0552", "0550", "0551"), choice.ranked.filter { it.result.accepted }.map { it.card })
-        assertEquals("176971c4c5af1b71927e5b58aeb03b03634a332c64ac266b01d2dda3c41b67e0", sha256Hex(choice.best!!.result.efsRes!!))
+        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(choice.best!!.result.efsRes!!))
     }
 
     @Test

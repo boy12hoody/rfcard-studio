@@ -1,13 +1,14 @@
 package com.efira.app.modem.qc.rfcard
 
 /**
- * Picks the donor card for [RfCardGenerator] among the phone's other RF cards. Only cards with which every target
- * sub-variant matches exactly one route row qualify. A donor's routes are laid out for the donor's own RF front
+ * Picks the donor card for [RfCardGenerator] among the phone's other RF cards. Only cards that give a build (at least
+ * one target sub-variant matched and routable on the phone's card) qualify. A donor's routes are laid out for the donor's own RF front
  * end, so among those the one whose RFFE device list is closest to what the phone's modem found comes first
  * ([RfCardRffe]); fewer appended descriptors and mappings only break ties.
  *
  * Ranking an accepted candidate: most RFFE devices matching the phone's exactly, then fewest device ids the phone
- * has and the card lacks, then fewest descriptors appended, fewest mappings appended, lowest card id. On the
+ * has and the card lacks, then most sub-variants built, then fewest descriptors appended, fewest mappings appended,
+ * lowest card id. On the
  * OnePlus 13 (card 0542, 43 cards) that is 0552: 19 of its 21 devices match, against 18 for 0550/0551.
  * Without a readable scan the RFFE steps are left out and [Choice.scanProblem] says why.
  */
@@ -69,6 +70,7 @@ object RfCardDonor {
             compareBy<Candidate>(
                 { -(it.rffe?.exactDeviceMatches ?: -1) },
                 { it.rffe?.missingIds ?: Int.MAX_VALUE },
+                { -it.result.summary!!.targetRecords },
                 { it.result.summary!!.descriptorsAppended },
                 { it.result.summary!!.mappingsAppended },
                 { it.card },
