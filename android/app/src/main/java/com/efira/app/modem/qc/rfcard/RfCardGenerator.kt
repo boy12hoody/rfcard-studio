@@ -14,7 +14,7 @@ package com.efira.app.modem.qc.rfcard
  * points into the card's own LTE resources (field 5.31, its own sig_path numbering), so it is never copied: the
  * donor row is translated to the base card's resources by [ResourceTranslator], and a resource the base can express
  * but lacks is appended to 5.31. A sub-variant whose route does not match one donor row, or whose row the base card
- * cannot express (a path it has no counterpart for, or mid/high-band paths it never routes together), is left out
+ * cannot express (a path it has no counterpart for, or bands that would share an LNA input in its cmn), is left out
  * and listed; the rest is built. The base card's own records, descriptors, mappings and resources stay as they are
  * and in order; only appended to. New route rows are inserted where they sort ([rowBandKey]), not appended: the
  * modem finds a row with a lower-bound search over the table in that order, so a row out of order is never found and
@@ -42,7 +42,7 @@ object RfCardGenerator {
 
     /**
      * What the RF card view starts with: every combo above. Sub-variants the phone's card cannot route (B7 with four
-     * antennas on 0542, or band pairs 0542 never routes together) are left out of the build and listed, not built.
+     * antennas on 0542, or bands that would share an LNA input) are left out of the build and listed, not built.
      */
     val DEFAULT_TARGETS: List<String> = ORIGINAL_TARGETS + B28_TARGETS
 
@@ -171,6 +171,7 @@ object RfCardGenerator {
         val baseRows: LinkedHashMap<Int, List<List<Int>>>
         val baseResources: List<List<Int>>
         val donorResources: List<List<Int>>
+        val baseLna: Map<Int, Set<Pair<Int, Int>>>
         try {
             base = readCard(baseMbn)
             donorRaw = readCard(donorMbn).raw
@@ -180,6 +181,7 @@ object RfCardGenerator {
             baseRows = routeFields(base.raw)
             baseResources = lteResources(base.raw)
             donorResources = lteResources(donorRaw)
+            baseLna = lnaPorts(cardCmn(base))
         } catch (error: IllegalArgumentException) {
             return rejected(targets, listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
@@ -195,7 +197,7 @@ object RfCardGenerator {
         }
         val translator = ResourceTranslator(
             baseResources, donor.descriptors, donor.mappings, donorResources,
-            baseTables.descriptors, baseTables.mappings, baseRows, donor.rows,
+            baseTables.descriptors, baseTables.mappings, baseRows, donor.rows, baseLna,
         )
 
         // A sub-variant (RRC record) goes in only when every one of its donor rows matched and translated.

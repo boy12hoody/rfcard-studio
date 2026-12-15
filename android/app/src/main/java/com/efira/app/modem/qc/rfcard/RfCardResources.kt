@@ -64,6 +64,40 @@ fun resourceShape(values: List<Int>): Pair<Int, Int> =
 
 fun descriptorBand(descriptor: ByteKey): Int = u16le(descriptor.bytes, 0) / 4
 
+/**
+ * sig_path → the transceiver LNA inputs (device, port) it uses, from a card's decompressed cmn (res_twca_routes.py
+ * lna_ports). cmn field 1 holds the sig_path list (field 31: one entry per path, the number in its first field) and,
+ * in the same order, one field 44 per path: the devices along it, each with type (1), device (2) and port (3); type 13
+ * is the transceiver. On 0542, B3 36 and B7 56 are both transceiver 70 port 8, and no stock row puts two bands on one
+ * LNA input.
+ */
+fun lnaPorts(cmnRaw: ByteArray): Map<Int, Set<Pair<Int, Int>>> {
+    val inner = protobufFields(field(protobufFields(cmnRaw), 1).valueBytes)
+    val paths = protobufFields(field(inner, 31).valueBytes).filter { it.number == 2 }.map { entry ->
+        protobufFields(entry.valueBytes).firstOrNull()?.valueVarint?.toInt() ?: 0
+    }
+    val chains = inner.filter { it.number == 44 }.map { it.valueBytes }
+    if (chains.size != paths.size) throw IllegalArgumentException("cmn field 44 does not follow the sig_path list")
+    val ports = HashMap<Int, Set<Pair<Int, Int>>>()
+    for ((path, chain) in paths.zip(chains)) {
+        val found = HashSet<Pair<Int, Int>>()
+        for (element in protobufFields(chain)) {
+            if (element.number != 2) continue
+            val values = protobufFields(element.valueBytes).filter { it.wire == 0 }.associate { it.number to it.valueVarint.toInt() }
+            if ((values[1] ?: 0) == 13) found.add((values[2] ?: 0) to (values[3] ?: 0))
+        }
+        ports[path] = found
+    }
+    return ports
+}
+
+/** The decompressed cmn of a card read by [readCard] (res_twca_routes.py card_cmn). */
+fun cardCmn(card: CardRes): ByteArray {
+    val item = card.parsed.items.firstOrNull { it.path?.endsWith("_cmn.dat") == true }
+        ?: throw IllegalArgumentException("no _cmn.dat item in the MBN")
+    return RfCardZlib.decompress(requireNotNull(item.data), 6)
+}
+
 /** A resource picked for a component: an index into the base 5.31, or the values of a new entry. */
 class ResourcePick private constructor(val index: Int?, val values: List<Int>?) {
     companion object {
@@ -83,8 +117,9 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * a new resource with the top voted paths (the donor's other values kept) is offered. The row takes the combination
  * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
- * repeat. A row is accepted only when every path pair between two bands that are not low bands is one the base
- * card's own rows show together.
+ * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]). A row is accepted when every path pair between
+ * two bands that are not low bands is one the base card's own rows show together, or when every path of those bands
+ * has its LNA inputs in the cmn (none shared, as above).
  */
 class ResourceTranslator(
     private val baseResources: List<List<Int>>,
@@ -95,6 +130,7 @@ class ResourceTranslator(
     baseMappings: List<Pair<Int, Int>>,
     baseRows: Map<Int, List<List<Int>>>,
     donorRows: Map<Int, List<List<Int>>>,
+    private val baseLna: Map<Int, Set<Pair<Int, Int>>>,
 ) {
     /** (band, donor path) → base path → votes. */
     private val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
@@ -146,7 +182,10 @@ class ResourceTranslator(
         }
     }
 
-    private class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>)
+    private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>) {
+        val inputs: Set<Pair<Int, Int>> = paths.flatMapTo(HashSet()) { baseLna[it].orEmpty() }
+        val known: Boolean = paths.all { it in baseLna }
+    }
 
     private fun options(band: Int, dv: List<Int>): Pair<List<Option>?, String?> {
         val slots = (2 until 14 step 2).filter { dv[it] != 255 }
@@ -191,16 +230,20 @@ class ResourceTranslator(
             if (depth == options.size) {
                 var unseen = 0
                 var unseenMid = 0
+                var unknownMid = 0
                 for ((i, j) in pairs) {
-                    val left = chosen[i]!!.paths
-                    val right = chosen[j]!!.paths
-                    if (left.any { it in right }) return
+                    val left = chosen[i]!!
+                    val right = chosen[j]!!
+                    if (left.paths.any { it in right.paths } || left.inputs.any { it in right.inputs }) return
                     var count = 0
-                    for (p in left) for (q in right) if (pairKey(p, q) !in stockPairs) count++
+                    for (p in left.paths) for (q in right.paths) if (pairKey(p, q) !in stockPairs) count++
                     unseen += count
-                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) unseenMid += count
+                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) {
+                        unseenMid += count
+                        if (count > 0 && !(left.known && right.known)) unknownMid += count
+                    }
                 }
-                val rank = intArrayOf(-unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
+                val rank = intArrayOf(-unknownMid, -unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
                 if (bestRank == null || compareRanks(rank, bestRank!!) > 0) {
                     bestRank = rank
                     best = chosen.map { it!! }
@@ -215,8 +258,8 @@ class ResourceTranslator(
         visit(0)
         val rank = bestRank
         when {
-            rank == null -> Translation(null, "every choice repeats a sig_path between two bands")
-            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs the base card never routes together")
+            rank == null -> Translation(null, "every choice repeats a sig_path or an LNA input between two bands")
+            rank[0] < 0 -> Translation(null, "${-rank[0]} mid/high-band sig_path pairs neither routed by the base card nor in its cmn")
             else -> Translation(best!!.map { it.pick }, null)
         }
     }

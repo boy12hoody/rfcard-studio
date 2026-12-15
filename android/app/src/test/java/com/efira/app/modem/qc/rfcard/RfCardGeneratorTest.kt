@@ -50,16 +50,16 @@ class RfCardGeneratorTest {
         assertTrue("rejected: ${result.rejections}", result.accepted)
         val efs = result.efsRes!!
         assertArrayEquals("EFS res differs from res_twca_routes.py", fixture("expected/0542_0_res_b28ulca.dat"), efs)
-        assertEquals(26848, efs.size)
-        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(efs))
+        assertEquals(26999, efs.size)
+        assertEquals("e60ad081e5225175fabca4a3818b930172036108975740f4de1ef78ae84db614", sha256Hex(efs))
     }
 
     @Test
     fun theDecompressedResMatchesToo() {
         // Checked on its own as well: if the zlib bytes ever differ, this says whether the content still agrees.
         val raw = build().raw!!
-        assertEquals(212894, raw.size)
-        assertEquals("6a0ec3d55e0692b4e6559d738fe2a3b613ba0e693cec3ad4a6424666181fbf44", sha256Hex(raw))
+        assertEquals(213562, raw.size)
+        assertEquals("c29d61a51895afb7acf585c8e63cc4cb2d5af5365c05041b494e75b2702ac298", sha256Hex(raw))
     }
 
     private fun assertSummary(expectedFile: String, result: RfCardGenerator.Result) {
@@ -131,21 +131,21 @@ class RfCardGeneratorTest {
 
     @Test
     fun theOriginalSixGiveThePythonBuild() {
-        // Only 8A-3C-1A is left: the others need B7 with four antennas or band pairs 0542 never routes together.
+        // 41C-28A-3A, 8A-7A-7A-3A-3A (one) and 8A-3C-1A: the rest need B7 with four antennas or would share an LNA input.
         val result = build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = false)
         assertArrayEquals(fixture("expected/0542_0_res_six.dat"), result.efsRes!!)
         assertSummary("expected/summary_six.json", result)
-        assertEquals(135, result.summary!!.lteAfter)
+        assertEquals(139, result.summary!!.lteAfter)
         // None of the six has a UL CA sub-variant without a unique row, so the option changes nothing.
-        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = true).efsRes!!))
+        assertEquals("7fc19fa2690d8afa60c7eaf9ca219f09e88fc74d6dfd74afb9bc5bee4888e78d", sha256Hex(build(RfCardGenerator.ORIGINAL_TARGETS, ulCa = true).efsRes!!))
     }
 
     @Test
     fun donor0552GivesTheSameFile() {
         // The translation lands on the same 0542 resources from either international card.
         val result = build(donor = "0552")
-        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(result.efsRes!!))
-        assertEquals(146, result.summary!!.lteAfter)
+        assertEquals("e60ad081e5225175fabca4a3818b930172036108975740f4de1ef78ae84db614", sha256Hex(result.efsRes!!))
+        assertEquals(155, result.summary!!.lteAfter)
     }
 
     @Test
@@ -155,14 +155,16 @@ class RfCardGeneratorTest {
         val raw = result.raw!!
         val tables = routeNodeTables(raw)
         val resources = lteResources(raw)
-        assertEquals(149, resources.size)
+        assertEquals(150, resources.size)
         for ((a, b) in tables.mappings) {
             assertTrue(a < tables.descriptors.size)
             assertTrue("sr_rsrc_idx $b", b < resources.size)
         }
-        // The one appended resource: B28 DL-only on 0542's paths 73/74, first/tail values as the donor's.
-        assertEquals(listOf(245, 244, 73, 0, 74, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 135, 31), resources.last())
-        assertEquals(1, result.summary!!.resourcesAppended)
+        // Appended: B28 DL-only on 0542's paths 73/74, and B1 4RX with TX28 in the donor's slot order, both with the
+        // donor's first/tail values.
+        assertEquals(listOf(245, 244, 73, 0, 74, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 135, 31), resources[148])
+        assertEquals(listOf(120, 85, 21, 0, 23, 0, 147, 0, 18, 0, 28, 0, 255, 255, 255, 255, 138, 30), resources[149])
+        assertEquals(2, result.summary!!.resourcesAppended)
     }
 
     @Test
@@ -181,7 +183,7 @@ class RfCardGeneratorTest {
         val result = build(RfCardGenerator.ORIGINAL_TARGETS + "20A-8A", ulCa = false)
         assertTrue(result.accepted)
         assertEquals(listOf("20A-8A"), result.missingTargets)
-        assertEquals("b8501c0772a1f99bfba6068eded8e82bed0ad5ca4e84a7491de8b24ad6969e34", sha256Hex(result.efsRes!!))
+        assertEquals("7fc19fa2690d8afa60c7eaf9ca219f09e88fc74d6dfd74afb9bc5bee4888e78d", sha256Hex(result.efsRes!!))
     }
 
     @Test
@@ -212,7 +214,7 @@ class RfCardGeneratorTest {
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(1032).status)
         assertEquals("B13 sig_path 22 has no base counterpart", rejected.getValue(1033).reason)
         assertEquals("B2 sig_path 46 has no base counterpart", rejected.getValue(1034).reason)
-        assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
+        assertEquals(listOf("7A-7A-3A-3A-1A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
     }
 
     @Test
@@ -226,11 +228,11 @@ class RfCardGeneratorTest {
 
     @Test
     fun withoutUlCaTheUlCaSubVariantsAreLeftOut() {
-        // res_twca_routes.py without --ul-ca (run 2026-12-15): 142 LTE combos, EFS c94ed6b4…; the 14 UL CA records
+        // res_twca_routes.py without --ul-ca (run 2026-12-15): 148 LTE combos, EFS c074d206…; the 14 UL CA records
         // are left out as no_match.
         val result = build(ulCa = false)
-        assertEquals("c94ed6b4bbd306a7e7473432560d2ce42bdbd2f9629fdf50938e968979408f33", sha256Hex(result.efsRes!!))
-        assertEquals(142, result.summary!!.lteAfter)
+        assertEquals("c074d206f29b2b11b40c9b6f38f8c3367b5a571749db8d0452d66a96ec825b56", sha256Hex(result.efsRes!!))
+        assertEquals(148, result.summary!!.lteAfter)
         val noMatch = result.rejectedRecords.filter { it.status == MatchStatus.NO_MATCH }.map { it.recordIndex }.toSet()
         assertTrue(noMatch.containsAll(setOf(805, 806, 808, 809, 817, 818, 820, 821, 829, 851, 852, 854, 861, 870)))
     }
@@ -253,6 +255,43 @@ class RfCardGeneratorTest {
         }
         val keys = rows.getValue(38).map { rowBandKey(it, tables.descriptors, tables.mappings) }
         assertEquals(listOf(3, 7), keys[lowerBound(keys, listOf(3, 7))])
+    }
+
+    @Test
+    fun theBaseCmnGivesEachPathItsLnaInputs() {
+        // QSH trace 2026-12-15: B3 36 and B7 56 are both device 0, B8 63 also device 0; the cmn says 36 and 56 use
+        // transceiver 70 port 8 and 63 port 1. No stock 0542 row puts two bands on one LNA input.
+        val lna = lnaPorts(cardCmn(readCard(card("0542"))))
+        assertEquals(201, lna.size)
+        assertEquals(setOf(70 to 8), lna.getValue(36))
+        assertEquals(setOf(70 to 8), lna.getValue(56))
+        assertEquals(setOf(70 to 1), lna.getValue(63))
+        assertEquals(setOf(69 to 0), lna.getValue(73))
+    }
+
+    @Test
+    fun noNewRowPutsTwoBandsOnOneLnaInput() {
+        val result = build()
+        val raw = result.raw!!
+        val tables = routeNodeTables(raw)
+        val resources = lteResources(raw)
+        val lna = lnaPorts(cardCmn(readCard(card("0542"))))
+        for ((target, variants) in result.summary!!.targets) {
+            for (v in variants) {
+                val row = routeFields(raw).getValue(v.donorField)[v.finalRow]
+                val parts = row.dropLast(1).map { id ->
+                    val (a, b) = tables.mappings[id]
+                    descriptorBand(tables.descriptors[a]) to resourcePaths(resources[b]).flatMap { lna.getValue(it) }.toSet()
+                }
+                for (i in parts.indices) for (j in i + 1 until parts.size) {
+                    if (parts[i].first == parts[j].first) continue
+                    assertTrue("$target row ${v.finalRow}", parts[i].second.intersect(parts[j].second).isEmpty())
+                }
+            }
+        }
+        // The rows the cmn rules out: B7 56 next to B3 36 and the like, every choice for these five.
+        val clashing = result.rejectedRecords.filter { it.reason == "every choice repeats a sig_path or an LNA input between two bands" }
+        assertEquals(setOf(478, 479, 480, 1190, 1286), clashing.map { it.recordIndex }.toSet())
     }
 
     @Test

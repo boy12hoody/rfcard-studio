@@ -5,7 +5,7 @@
 - EFS (Qualcomm, root): an «RF card» view adds LTE CA combos to the modem's RF card — build, write the stock or modified pair to /rfc/, remove it again. Tried on one OnePlus 13 only.
 - RF card: UL CA variants (UL on two bands) can be added too, and B28 combos are in the defaults with UL CA on.
 - RF card: new route rows go where they sort instead of at the end, so the modem's search finds them. Appended, they were never found, and a network that configured one of those combos crash-looped the modem.
-- RF card: each new route now points at the phone card's own RF resources, picked by translating the donor's route, instead of the donor's resource number (which pointed past the phone card's table). Sub-variants the phone card cannot route are left out and listed; the rest is built.
+- RF card: each new route now points at the phone card's own RF resources, picked by translating the donor's route, instead of the donor's resource number (which pointed past the phone card's table). Bands of one combo are kept off each other's receiver inputs, read from the phone card's cmn. Sub-variants the phone card cannot route are left out and listed; the rest is built.
 
 ## v1.6-beta (1199) · 2026-12-15
 
