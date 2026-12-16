@@ -2,7 +2,7 @@
 # Checks the generator on every RF card of a firmware (CardSetVerifyTest), then rebuilds a sample with the Python
 # tools to compare (tools/verify/python_parity.py). Nothing is written to a phone.
 #
-#   tools/verify-cards.sh SOURCE [--bases 0305,0350] [--parity N|all|none] [--tools DIR]
+#   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR]
 #
 # SOURCE is one of:
 #   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too);
@@ -10,6 +10,8 @@
 #   an OPLUS model such as PLR110 or CPH2747: its latest full OTA is looked up with oplus-ota
 #   (https://github.com/fishing-agents/oplus-ota; set OPLUS_OTA if it is not on PATH) and only the modem partition is
 #   fetched, with HTTP range requests, into ~/.cache/rfcard-studio/firmware/MODEL/OTA_VERSION/.
+#   --region picks the OTA region (CN, EU, GLO, IN, ...; oplus-ota asks for CN when it is left out), so CPH2581
+#   needs --region GLO or EU; the cache folder is then MODEL-REGION.
 #
 # --bases limits the phone cards checked (default: every card). --parity N rebuilds the merged and best single build
 # of N bases spread by card size with res_twca_routes.py (default 4; "all" for every base, "none" to skip); --tools
@@ -20,12 +22,13 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 here="$repo/tools/verify"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/rfcard-studio"
-bases="" parity="4" tools="$HOME/GitHub/qcom-rfcard-efs-override/tools"
+bases="" parity="4" region="" tools="$HOME/GitHub/qcom-rfcard-efs-override/tools"
 
-[ $# -ge 1 ] || { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -ge 1 ] || { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; exit 2; }
 source="$1"; shift
 while [ $# -gt 0 ]; do
   case "$1" in
+    --region) region="$2"; shift 2 ;;
     --bases) bases="$2"; shift 2 ;;
     --parity) parity="$2"; shift 2 ;;
     --tools) tools="$2"; shift 2 ;;
@@ -50,12 +53,13 @@ elif [ -f "$source" ]; then
 else
   model="$source"; ota="${OPLUS_OTA:-oplus-ota}"
   command -v "$ota" >/dev/null || { echo "oplus-ota not found: set OPLUS_OTA or install it (pipx install oplus-ota)" >&2; exit 1; }
-  info="$("$ota" query "$model" --json)"
+  info="$("$ota" query "$model" ${region:+--region "$region"} --json)" ||
+    { echo "oplus-ota query failed; if it names other regions, pass one with --region" >&2; exit 1; }
   json="${info#*\{}"; json="{$json"
   version="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["version"])')"
   otaver="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["ota_version"])')"
   url="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["url"])')"
-  dir="$cache/firmware/$model/$otaver"
+  dir="$cache/firmware/$model${region:+-$region}/$otaver"
   echo "$model: $version ($otaver)"
   if [ ! -f "$dir/modem.img" ]; then
     mkdir -p "$dir"
