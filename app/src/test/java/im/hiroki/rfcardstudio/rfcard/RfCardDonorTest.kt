@@ -20,7 +20,7 @@ import java.util.Base64
 class RfCardDonorTest {
 
     private companion object {
-        const val EVERY_COMBO_SHA256 = "82581d5d8727e7f133ba486ea04d9c2bd73185010dcf6437385c6387f3c4f678"
+        const val EVERY_COMBO_SHA256 = "3df681d9133ebe2d4450bfcd9a1364928df3c22e49282c027cd580ed432a145c"
     }
 
     private fun fixtures(): Path {
@@ -124,10 +124,10 @@ class RfCardDonorTest {
         val summary = merged.summary!!
         assertEquals("0850", choice.best!!.card)
         assertEquals(132 to 783, summary.lteBefore to summary.lteAfter)
-        assertEquals(64 to 425, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
+        assertEquals(64 to 500, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
         assertEquals(emptyList<String>(), merged.missingTargets)
         assertEquals(EVERY_COMBO_SHA256, sha256Hex(merged.efsRes!!))
-        // It holds more than the build of the twelve targets (184 LTE, 199 EN-DC; 186 / 238 before rows that give two bands one
+        // It holds more than the build of the twelve targets (184 LTE, 223 EN-DC; 186 / 238 before rows that give two bands one
         // receiver were left out, 2026-12-16).
         val twelve = RfCardInspect.contents(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")))
         val every = RfCardInspect.contents(merged.efsRes!!)

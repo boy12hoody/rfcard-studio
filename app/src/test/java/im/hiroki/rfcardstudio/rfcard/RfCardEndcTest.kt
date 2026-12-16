@@ -96,13 +96,13 @@ class RfCardEndcTest {
     @Test
     fun donor0550MatchesPython() = assertMatchesPython(
         build(donor0550()), "expected/0542_0_res_endc.dat", "expected/summary_endc.json",
-        "2a1cef629afc6e979418b8d844bc690106042bd8f894396d4260439196507c2d",
+        "f2916a31f064b86afa8a60303a3895c1c66c29b4c3b31ecb70c868f829e9e019",
     )
 
     @Test
     fun donor0850MatchesPython() = assertMatchesPython(
         build(donor0850()), "expected/0542_0_res_endc_0850.dat", "expected/summary_endc_0850.json",
-        "01ad0dd78e7fe216a194e13d149e53914416edd3ffc557cd12dea7a340add23d",
+        "4ffa13c45f6eae6aeaf99c7843bb6a636e463fcbc5ac048fd17e41522cddb453",
     )
 
     @Test
@@ -148,13 +148,13 @@ class RfCardEndcTest {
         val result = merged()
         assertMatchesPython(
             result, "expected/0542_0_res_merged.dat", "expected/summary_merged.json",
-            "712806194fe0d5fd736e8bba4cef275726f8dbc805a68ff3345942f1932a67a5",
+            "bcbb619d516887e2214864947c00f487f577140d51e78fefc93e452140ec1094",
         )
         val summary = result.summary!!
         assertEquals(184, summary.lteAfter)
-        assertEquals(199, summary.endc!!.endcAfter)
+        assertEquals(223, summary.endc!!.endcAfter)
         assertEquals(mapOf("0850" to 38, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
-        assertEquals(mapOf("0850" to 64, "0852" to 8, "0552" to 50, "0682" to 13), summary.endc!!.addedByDonor.filterValues { it > 0 })
+        assertEquals(mapOf("0850" to 82, "0852" to 9, "0552" to 55, "0682" to 13), summary.endc!!.addedByDonor.filterValues { it > 0 })
         assertTrue(summary.endc!!.skippedDonors.isEmpty())
     }
 

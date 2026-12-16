@@ -31,9 +31,9 @@ class RfCardInspectTest {
         assertEquals(InPlace.Half, RfCardInspect.inPlace(null, cmn, res, cmn))
         assertEquals(InPlace.Stock, RfCardInspect.inPlace(res, cmn, res, cmn))
         val modified = RfCardInspect.inPlace(merged, cmn, res, cmn) as InPlace.Modified
-        assertEquals(RfCardInspect.Counts(184, 199), modified.contents.counts)
+        assertEquals(RfCardInspect.Counts(184, 223), modified.contents.counts)
         assertEquals(2, modified.contents.lte.single { it.name == "8A-7A-7A-3A-3A" }.variants)
-        assertEquals(1, modified.contents.endc.single { it.name == "7A-3A+n78A" }.variants)
+        assertEquals(2, modified.contents.endc.single { it.name == "7A-3A+n78A" }.variants)
         assertEquals(InPlace.Unreadable, RfCardInspect.inPlace(merged, res, res, cmn))
         assertEquals(InPlace.Unreadable, RfCardInspect.inPlace(merged.copyOf(merged.size / 2), cmn, res, cmn))
         assertEquals(InPlace.Unreadable, RfCardInspect.inPlace(ByteArray(3), cmn, res, cmn))

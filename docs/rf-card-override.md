@@ -110,33 +110,47 @@ With every switch on, on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
 
 | Donor | LTE CA | EN-DC |
 |---|---|---|
-| 0850 alone | 578 | 222 |
-| All (36 of the 42 other cards, 0850 first) | 783 | 425 |
-| All, twelve combos and Taiwan EN-DC | 184 | 199 |
+| 0850 alone | 578 | 287 |
+| All (36 of the 42 other cards, 0850 first) | 783 | 500 |
+| All, twelve combos and Taiwan EN-DC | 184 | 223 |
 
 Up to 1.2.3 a build could give two bands one receiver (below); the twelve-combo build that ran on the phone up to
-1.1.3 had 186 / 238, and the 1.2.2 build with every combo (797 / 500) crash-looped the modem.
+1.1.3 had 186 / 238, and the 1.2.2 build with every combo (797 / 500) crash-looped the modem. 1.2.4 left those rows
+out (783 / 425, 0850 alone 578 / 222, twelve combos 184 / 199); 1.2.5 builds the EN-DC ones it can on PLLs of their
+own (below). The 500 EN-DC rows of 1.2.5 are not those of 1.2.2: none of them puts two bands on one PLL.
 
 Python builds the same files from the same donors in the same order; a test checks the merged one.
 
 ### Receivers
 
-The first two of a resource's 18 values say which receivers it holds: each hex digit is one, 0xF none. B3 4RX on
-0542 is `67, 51` (0x43, 0x33: receivers 4 and 3, and 3); a 2RX resource is `243, 243` (0xF3, 0xF3: 3 and 3). Every
-card of SM8750, SM8850 and SM8975 uses the same pairs, in three groups: 4RX 0x34/0x43 + 0x33, 0x56/0x65 + 0x44,
-0x78/0x87 + 0x55, and 2RX 0xF3/0xF4 + 0xF3, 0xF5/0xF6 + 0xF4, 0xF7/0xF8 + 0xF5. In 96,125 stock LTE CA rows of 137
-cards two bands never hold one receiver; in the EN-DC rows it happens in 199 of 63,106, always with resource pairs of
-the card's own (0542: B3 4RX `67, 51` next to n78 4RX `67, 51`, on chains of its own). The sig_paths do not show it:
-on 0542 B1 2RX [148, 19] and B41 2RX [153, 93] both hold 0xF3, on paths that never meet.
+The first two of a resource's 18 values say which receive devices and RX PLLs it holds, one hex digit each, 0xF
+none. A digit d of v[0] is a pair of rfm devices, 2(d − 3) and 2(d − 3) + 1 (the low digit takes RX0/RX1, the high
+one RX2/RX3); a digit p of v[1] is the RX PLL that tunes that pair, p − 3, and it is always 3 + (d − 3) / 2. So
+there are three PLLs: devices 0–3 on PLL 0, 4–7 on PLL 1 and 8–11 on PLL 2. B3 4RX on 0542 is `67, 51` (0x43,
+0x33: devices 0–3 on PLL 0); a 2RX resource `243, 243` (0xF3, 0xF3: devices 0/1 on PLL 0). TRM and RF traces on the
+OnePlus 13 (stock card 2026-12-15, the 1.2.4 build 2026-12-16) print those devices and PLLs for each resource; the
+firmware itself calls the route tables a PLL selection table (qcom-rfcard-efs-override findings.md, «What the
+receivers are»).
 
-A new row may give two bands one receiver only with a resource pair the phone card's own rows have. Up to 1.2.3 the
-check looked at paths and LNA inputs only, and lowering a band to two antennas took any of the phone card's 2RX
-resources. The 1.2.2 build for 0542 had 69 LTE CA and 103 EN-DC rows that broke the rule, and on the phone the modem
-crash-looped (2026-12-16): nine times in three minutes with `trm_rf_alloc.cpp:1696: RF alloc returned FALSE for
-bands: 0x20000 0x40000000 0x4` (B3 and two bits above band 32 that are not decoded), then once with
+One PLL is one oscillator, so it tunes one band: no stock row of the 137 cards of SM8750, SM8850 and SM8975 puts two
+bands on one (96,125 LTE CA, 63,189 EN-DC and 58,530 NR-CA rows; an NR band spanning contiguous carriers reads 5.65 /
+5.66, and an earlier count that read 5.61 for it found 199 EN-DC "exceptions" that are not there). With three PLLs a
+row holds three bands at most, the most any stock row has. The sig_paths do not show it: on 0542 B1 2RX [148, 19]
+and B41 2RX [153, 93] are both on PLL 0, on paths that never meet.
+
+Up to 1.2.3 the check looked at paths and LNA inputs only, and lowering a band to two antennas took any of the phone
+card's 2RX resources. The 1.2.2 build for 0542 had 69 LTE CA and 101 EN-DC rows with two bands on one PLL, and on the
+phone the modem crash-looped (2026-12-16): nine times in three minutes with `trm_rf_alloc.cpp:1696: RF alloc
+returned FALSE for bands: 0x20000 0x40000000 0x4` (B3 and two bits above band 32 that are not decoded), then once with
 `rf_nr5g_scout_cfg.c:1287: … slot … already taken (rfm_dev 12)` and once with `… bands: 0x0 0x100 0x5` (B1 + B3 + B41,
-bit n − 1 for band n; the build had B1 4RX `67, 51` with B41 2RX `243, 243`). The tests now check every row of every
-build for it.
+bit n − 1 for band n; the build had B1 4RX `67, 51` with B41 2RX `243, 243`, both PLL 0). 1.2.4 refused those rows;
+the tests check every row of every build for it.
+
+1.2.5: an EN-DC route copied from another card keeps that card's PLLs, which on the phone card can put two bands on
+one. Instead of leaving such a row out, each band may now take any of the phone card's own resources of its band,
+receive count and transmit count, the first combination that passes every check. 0542 with every combo: 425 → 500
+EN-DC. 7A-7A-8A+n78A with UL on B8 comes out as B8 [63, 64] + TX 66 on PLL 0, n78 on PLL 1 and B7 [55, 58] on
+PLL 2; the 1.2.2 row for it had B8 and B7 both on PLL 2.
 
 ## Writing
 

@@ -16,10 +16,12 @@ package im.hiroki.rfcardstudio.rfcard
  * 0552: 48 EN-DC rows), so a donor resource is translated by replacing its sig_paths (votes from shared rows, EN-DC
  * first) and keeping the rest; it must then use receive and transmit path sets the base card's own rows use, as many
  * receive paths as the descriptor has layers. Rows are checked against the base's cmn (no shared receive chain or LNA
- * input between bands, no antenna switch port set two ways where the stock rows never do), against the receivers the
- * resources hold (no two bands on one, [resourceReceivers], but for pairs the base's own rows have) and its stock pairs (LTE
- * mid/high-band pairs, and LTE with n1 / n3, which share the LTE front end); n77 / n78 / n79 have their own receive
- * chains. With lowering, an LTE mid/high-band component may take one of the base's own 2RX resources (B7 on 0542).
+ * input between bands, no antenna switch port set two ways where the stock rows never do), against the RX PLLs the
+ * resources hold (no two bands on one, [resourceReceivers]; no stock row does) and its stock pairs (LTE mid/high-band
+ * pairs, and LTE with n1 / n3, which share the LTE front end); n77 / n78 / n79 have their own receive chains. With
+ * lowering, an LTE mid/high-band component may take one of the base's own 2RX resources (B7 on 0542). A translated
+ * resource keeps the donor's PLLs; when they clash and lowering does not help, each component may take any of the
+ * base's own resources of its band and shape instead (Translator.reassign).
  * New rows go where they sort: by the number of NR components, then the band of each component.
  */
 object RfCardEndc {
@@ -38,6 +40,15 @@ object RfCardEndc {
     val DEFAULT_NR_BANDS: List<Int> = listOf(1, 3, 28, 78)
     private val SEPARATE_NR_BANDS = setOf(77, 78, 79)
     private val LOWER_ANTENNAS = mapOf(3 to 2, 8 to 6)
+
+    /** Rows with more combinations than this are not reassigned (res_endc.py REASSIGN_LIMIT). */
+    private const val REASSIGN_LIMIT = 200_000L
+
+    /** Lists of ints in Python's tuple order. */
+    private val LIST_ORDER = Comparator<List<Int>> { a, b ->
+        for (i in 0 until minOf(a.size, b.size)) if (a[i] != b[i]) return@Comparator a[i].compareTo(b[i])
+        a.size.compareTo(b.size)
+    }
     private const val ENDC_VOTE_WEIGHT = 1000
     const val LTE_TECH = 2
     const val NR_TECH = 7
@@ -396,8 +407,11 @@ object RfCardEndc {
         val pairs = HashSet<Long>()
         val mixedSwitches = HashSet<Pair<Int, Int>>()
 
-        /** Resource pairs that hold a receiver together on two bands of one base row ([resourceReceivers]). */
+        /** Resource pairs that hold a PLL together on two bands of one base row ([resourceReceivers]); empty on every stock card. */
         val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
+
+        /** The base's own resources by (technology, band, RX count, TX count), sorted as Python sorts tuples ([reassign]). */
+        val own = HashMap<List<Int>, List<List<Int>>>()
         val rxSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val txSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val candidates = HashMap<List<Int>, List<Int>>()
@@ -451,10 +465,15 @@ object RfCardEndc {
             counts.forEach { (path, counter) -> associated[path] = topPath(counter) }
             val endcUse = HashMap<List<Int>, HashSet<Int>>()
             val otherUse = HashMap<List<Int>, HashSet<Int>>()
+            val ownSets = HashMap<List<Int>, HashSet<List<Int>>>()
             for ((number, table) in stock.rows) {
                 for (row in table) {
                     val comps = stock.components(row)
                     for (c in comps) {
+                        if (!c.contiguous) {
+                            val values = c.resources[0]
+                            ownSets.getOrPut(listOf(c.tech, c.band, rxPaths(values).size, txPaths(values).size)) { HashSet() }.add(values)
+                        }
                         for (values in c.resources) {
                             rxSets.getOrPut(c.tech to c.band) { HashSet() }.add(rxPaths(values).toSet())
                             txSets.getOrPut(c.tech to c.band) { HashSet() }.add(txPaths(values).toSet())
@@ -495,6 +514,7 @@ object RfCardEndc {
                 val other = otherUse.getValue(key)
                 candidates[key] = endc.sorted() + (other - endc).sorted()
             }
+            ownSets.forEach { (key, values) -> own[key] = values.sortedWith(LIST_ORDER) }
         }
 
         fun switches(paths: List<Int>): Map<Pair<Int, Int>, Int> {
@@ -577,7 +597,7 @@ object RfCardEndc {
                 if (reason == null) return Triple(exact.map { it!! }, emptyList(), null)
                 reasons.add(reason)
             }
-            if (!lower) return Triple(null, emptyList(), reasons[0])
+            if (!lower) return reassign(comps, exact, false, reasons[0])
             val flexible = comps.indices.filter { comps[it].tech == LTE_TECH && comps[it].band !in LOW_BANDS }
             for (count in 1..flexible.size) {
                 for (chosen in ResourceTranslator.combinations(flexible, count)) {
@@ -598,7 +618,37 @@ object RfCardEndc {
                     }
                 }
             }
-            return Triple(null, emptyList(), reasons[0])
+            return reassign(comps, exact, true, reasons[0])
+        }
+
+        /**
+         * The row with the base's own resources on PLLs its bands do not share (res_endc.py reassign): each component
+         * keeps its translated resource or takes one of the base's own of its band, RX count (the descriptor's layers)
+         * and TX count; with [lower], a 4RX LTE mid/high-band component may also take a 2RX one. A translated resource
+         * keeps the donor's PLLs, which can put two bands on one; 7A-7A-8A+n78A with UL on B8 comes out as B8 [63, 64]
+         * + TX 66 on PLL 0, n78 on PLL 1 and B7 [55, 58] on PLL 2.
+         */
+        private fun reassign(comps: List<Comp>, exact: List<List<Int>?>, lower: Boolean, reason: String): Triple<List<List<Int>>?, List<Int>, String?> {
+            val options = ArrayList<List<List<Int>>>()
+            var count = 1L
+            for ((i, comp) in comps.withIndex()) {
+                val values = comp.resources[0]
+                val layers = RfDescriptor.rxLayers(comp.descriptor.bytes)
+                val key = listOf(comp.tech, comp.band, layers, txPaths(values).size)
+                val choices = ArrayList<List<Int>>()
+                exact[i]?.let { choices.add(it) }
+                choices.addAll(own[key] ?: emptyList())
+                if (lower && comp.tech == LTE_TECH && comp.band !in LOW_BANDS && layers == 4) {
+                    choices.addAll(own[listOf(comp.tech, comp.band, 2, key[3])] ?: emptyList())
+                }
+                if (choices.isEmpty()) return Triple(null, emptyList(), reason)
+                options.add(choices)
+                count *= choices.size
+                if (count > REASSIGN_LIMIT) return Triple(null, emptyList(), reason)
+            }
+            val found = firstPassing(comps, options) ?: return Triple(null, emptyList(), reason)
+            val lowered = comps.indices.filter { RfDescriptor.rxLayers(comps[it].descriptor.bytes) == 4 && rxPaths(found[it]).size == 2 }
+            return Triple(found, lowered, null)
         }
 
         /** The first combination in itertools.product order (last component fastest) that passes [check]. */

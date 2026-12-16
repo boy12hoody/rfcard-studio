@@ -56,19 +56,17 @@ fun lteResources(raw: ByteArray): List<List<Int>> {
 }
 
 /**
- * The receivers a 5.31 / 5.61 resource holds (res_endc.py resource_receivers). Each hex digit of v[0] and v[1] names
- * one, 0xF none: B3 4RX `[67, 51, …]` (0x43, 0x33) holds 4 and 3 of v[0] and 3 of v[1]; a 2RX `[243, 243, …]`
- * (0xF3, 0xF3) holds 3 of each. The cards of SM8750, SM8850 and SM8975 use the same pairs, three groups: 4RX
- * 0x34/0x43 + 0x33, 0x56/0x65 + 0x44, 0x78/0x87 + 0x55 and 2RX 0xF3/0xF4 + 0xF3, 0xF5/0xF6 + 0xF4, 0xF7/0xF8 + 0xF5
- * (SM8975 adds 0x43 + 0xF3 and 0x65 + 0xF4). In the stock LTE CA rows of 137 cards (43 SM8750, 84 SM8850, 10 SM8975:
- * 96,125 rows) two bands never hold one receiver; in their EN-DC rows it happens in 199 of 63,106 and in NR-CA, which
- * is never built, in 1,082 of 58,530, always with resource pairs of the card's own (0542: B3 4RX 67/51 next to n78
- * 4RX 67/51 on its own chains), so a new row may hold one receiver on two bands only with a pair the base's own rows
- * have. The receiver is not in the sig_paths: on 0542 B1 2RX [148, 19] and B41 2RX [153, 93] both hold 0xF3, on paths
- * that never meet. With rows that broke this, RFCard Studio 1.2.2's build crash-looped the OnePlus 13's modem
- * (2026-12-16): `trm_rf_alloc.cpp:1696: RF alloc returned FALSE for bands: 0x0 0x100 0x5` (B1 + B3 + B41; the build
- * had B1 4RX 67/51 with B41 2RX 243/243) and `rf_nr5g_scout_cfg.c:1287: slot … already taken (rfm_dev 12)` (EN-DC
- * rows with LTE and NR on one receiver).
+ * The receive devices and RX PLLs a 5.31 / 5.61 resource holds (res_endc.py resource_receivers), 0xF digits being
+ * none. Each digit d of v[0] is a pair of rfm devices, 2(d − 3) and 2(d − 3) + 1 (low digit RX0/RX1, high digit
+ * RX2/RX3); each digit p of v[1] is the RX PLL that tunes the pair, p − 3, always 3 + (d − 3) / 2 (devices 0–3 on PLL
+ * 0, 4–7 on PLL 1, 8–11 on PLL 2). B3 4RX `[67, 51, …]` (0x43, 0x33) holds devices 0–3 on PLL 0; a 2RX
+ * `[243, 243, …]` (0xF3, 0xF3) devices 0/1 on PLL 0. TRM and RF QSH traces on the OnePlus 13 (stock 0542 2026-12-15,
+ * 1.2.4 2026-12-16) show those devices and PLLs. One PLL tunes one band: in the stock rows of 137 cards (43 SM8750,
+ * 84 SM8850, 10 SM8975), with contiguous NR read through 5.65 / 5.66, no LTE CA (96,125), EN-DC (63,189) or NR-CA
+ * (58,530) row puts two bands on one, and a new row may not either. The PLL is not in the sig_paths: on 0542 B1 2RX
+ * [148, 19] and B41 2RX [153, 93] are both on PLL 0, on paths that never meet. With rows that broke this, RFCard
+ * Studio 1.2.2's build crash-looped the OnePlus 13's modem (2026-12-16): `trm_rf_alloc.cpp:1696: RF alloc returned
+ * FALSE for bands: 0x0 0x100 0x5` (B1 + B3 + B41; the build had B1 4RX 67/51 with B41 2RX 243/243, both PLL 0).
  */
 fun resourceReceivers(values: List<Int>): Set<Int> {
     val held = HashSet<Int>()
@@ -179,7 +177,7 @@ class ResourceTranslator(
     /** Path pairs (low path, high path) the base routes in one row between two bands. */
     private val stockPairs = HashSet<Long>()
 
-    /** Resource pairs that hold a receiver together on two bands of one base row ([resourceReceivers]); none on 0542. */
+    /** Resource pairs that hold a PLL together on two bands of one base row ([resourceReceivers]); empty on every stock card. */
     private val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
 
     /** sig_path → the value that follows it in the base card's own resources. */
