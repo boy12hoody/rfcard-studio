@@ -7,6 +7,9 @@ import java.util.concurrent.TimeUnit
 class StudioError(val kind: Kind, val detail: String = "", cause: Throwable? = null) :
     IOException(if (detail.isEmpty()) kind.name else "${kind.name}: $detail", cause) {
     enum class Kind {
+        /** The chip is plainly not a Qualcomm one ([Chip]); [detail] names it. */
+        NOT_QUALCOMM,
+
         /** No `su` on the phone. */
         NO_SU,
 

@@ -98,6 +98,7 @@
     <string name="done_not_synced">基带没有确认文件已保存。重启后如果更改不见了，请再写入一次。</string>
     <string name="fail_no_su">这个 App 还拿不到 root</string>
     <string name="fail_root_denied">没有获得 root 权限</string>
+    <string name="fail_not_qualcomm">这部手机不是高通芯片</string>
     <string name="fail_no_modem">连不上基带</string>
     <string name="fail_no_answer">基带没有响应</string>
     <string name="fail_refused">基带拒绝了这个操作</string>
@@ -111,6 +112,7 @@
     <string name="fail_other">发生错误</string>
     <string name="help_root">手机要先 root，再到 root 管理 App（Magisk、KernelSU、APatch）允许 RFCard Studio，然后重新检查。</string>
     <string name="help_no_modem">这个 App 需要高通基带，而且要能接受 DIAG 指令。</string>
+    <string name="help_not_qualcomm">RF card 和这个 App 用的 DIAG 指令只有高通基带才有，所以这部手机无法使用。</string>
     <string name="help_write_left">重启手机之前，请先移除覆盖文件。</string>
     <string name="help_restart_timeout">请稍等再看有没有信号。如果没有，请移除覆盖文件，再重启手机。</string>
     <string name="help_backup">请清理出一些空间再试一次。</string>

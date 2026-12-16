@@ -98,6 +98,7 @@
     <string name="done_not_synced">數據機沒有確認檔案已存妥。重新啟動後如果變更不見了，請再寫入一次。</string>
     <string name="fail_no_su">這個 App 還拿不到 root</string>
     <string name="fail_root_denied">沒有取得 root 權限</string>
+    <string name="fail_not_qualcomm">這支手機不是 Qualcomm 晶片</string>
     <string name="fail_no_modem">連不上數據機</string>
     <string name="fail_no_answer">數據機沒有回應</string>
     <string name="fail_refused">數據機拒絕了這個操作</string>
@@ -111,6 +112,7 @@
     <string name="fail_other">發生錯誤</string>
     <string name="help_root">手機要先 root，再到 root 管理 App（Magisk、KernelSU、APatch）允許 RFCard Studio，然後重新檢查。</string>
     <string name="help_no_modem">這個 App 需要 Qualcomm 數據機，而且要能接受 DIAG 指令。</string>
+    <string name="help_not_qualcomm">RF card 和這個 App 用的 DIAG 指令只有 Qualcomm 數據機才有，所以這支手機無法使用。</string>
     <string name="help_write_left">重新啟動手機之前，請先移除覆寫檔。</string>
     <string name="help_restart_timeout">請稍等再看有沒有訊號。如果沒有，請移除覆寫檔，再重新啟動手機。</string>
     <string name="help_backup">請清出一些空間再試一次。</string>

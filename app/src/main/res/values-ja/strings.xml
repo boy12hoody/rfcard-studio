@@ -98,6 +98,7 @@
     <string name="done_not_synced">ファイルの保存がモデムから確認できませんでした。再起動後に変更が消えていたら、もう一度書き込んでください。</string>
     <string name="fail_no_su">root権限を使えません</string>
     <string name="fail_root_denied">root権限が許可されていません</string>
+    <string name="fail_not_qualcomm">Qualcommの端末ではありません</string>
     <string name="fail_no_modem">モデムに接続できません</string>
     <string name="fail_no_answer">モデムが応答しません</string>
     <string name="fail_refused">モデムに拒否されました</string>
@@ -111,6 +112,7 @@
     <string name="fail_other">エラーが発生しました</string>
     <string name="help_root">root化した端末が必要です。root管理アプリ（Magisk、KernelSU、APatch）でRFCard Studioを許可してから、もう一度確認してください。</string>
     <string name="help_no_modem">DIAGコマンドを受け付けるQualcommのモデムが必要です。</string>
+    <string name="help_not_qualcomm">RFカードとこのアプリが使うDIAGコマンドはQualcommのモデムにしかないため、この端末では使えません。</string>
     <string name="help_write_left">端末を再起動する前に、上書きファイルを削除してください。</string>
     <string name="help_restart_timeout">しばらく待って電波を確認してください。圏外のままなら、上書きファイルを削除して端末を再起動してください。</string>
     <string name="help_backup">空き容量を増やして、もう一度お試しください。</string>

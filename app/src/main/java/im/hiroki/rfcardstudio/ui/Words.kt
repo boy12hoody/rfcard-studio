@@ -14,6 +14,7 @@ internal fun doneText(what: Notice.What): Int = when (what) {
 }
 
 internal fun failureText(kind: Kind?): Int = when (kind) {
+    Kind.NOT_QUALCOMM -> R.string.fail_not_qualcomm
     Kind.NO_SU -> R.string.fail_no_su
     Kind.ROOT_DENIED -> R.string.fail_root_denied
     Kind.NO_MODEM -> R.string.fail_no_modem
@@ -33,6 +34,7 @@ internal fun failureText(kind: Kind?): Int = when (kind) {
 internal fun failureHelp(kind: Kind?): Int? = when (kind) {
     Kind.NO_SU, Kind.ROOT_DENIED -> R.string.help_root
     Kind.NO_MODEM -> R.string.help_no_modem
+    Kind.NOT_QUALCOMM -> R.string.help_not_qualcomm
     Kind.WRITE_LEFT -> R.string.help_write_left
     Kind.RESTART_TIMEOUT -> R.string.help_restart_timeout
     Kind.BACKUP -> R.string.help_backup

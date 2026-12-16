@@ -2,6 +2,7 @@ package im.hiroki.rfcardstudio.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import im.hiroki.rfcardstudio.modem.Chip
 import im.hiroki.rfcardstudio.modem.ModemHelper
 import im.hiroki.rfcardstudio.modem.ModemRestart
 import im.hiroki.rfcardstudio.modem.PartitionBackups
@@ -113,6 +114,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun look() {
         val backup = backups.newest()
         current.update { it.copy(backup = backup) }
+        Chip.notQualcomm()?.let { throw StudioError(StudioError.Kind.NOT_QUALCOMM, it) }
         RootShell.require()
         val (scan, card) = ModemHelper.open(app).use { helper ->
             val bytes = helper.read(RfCardPhone.SCAN_PATH) ?: throw StudioError(StudioError.Kind.NO_CARD)
