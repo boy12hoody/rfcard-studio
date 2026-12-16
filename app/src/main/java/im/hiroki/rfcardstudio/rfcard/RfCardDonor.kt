@@ -71,6 +71,7 @@ object RfCardDonor {
         ulCa: Boolean = false,
         lowerMimo: Boolean = false,
         endc: Boolean = false,
+        nrca: Boolean = false,
     ): Choice {
         var scanProblem: String? = null
         val phone = if (scan == null) {
@@ -90,7 +91,7 @@ object RfCardDonor {
         val tried = try {
             candidates.filterKeys { it != baseCard }.toSortedMap().map { (card, mbn) ->
                 pool.submit(Callable {
-                    val result = RfCardGenerator.generate(base, listOf(card to mbn), targets, ulCa, lowerMimo, endc, cache)
+                    val result = RfCardGenerator.generate(base, listOf(card to mbn), targets, ulCa, lowerMimo, endc, cache, nrca)
                     var problem: String? = null
                     val rffe = phone?.let {
                         try {
@@ -115,7 +116,7 @@ object RfCardDonor {
         val accepted = rank(tried.filter { it.result.accepted })
         val order = accepted
         val merged = if (order.size < 2) null else {
-            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache)
+            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache, nrca)
             if (result.accepted) Candidate(MERGED, result, null, null) else null
         }
         return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem, merged)

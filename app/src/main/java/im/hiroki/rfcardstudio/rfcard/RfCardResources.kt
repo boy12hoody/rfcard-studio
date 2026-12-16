@@ -150,7 +150,8 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
  * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]), and two bands must not hold one receiver
- * ([resourceReceivers]) unless the base's own rows pair those two resources. A row is accepted only when every path pair
+ * ([resourceReceivers]) unless the base's own rows pair those two resources; two carriers of one band hold the same
+ * receivers and PLL or none in common, as in every stock row. A row is accepted only when every path pair
  * between two bands that are not low bands is one the base card's own rows show together. Separate LNA inputs alone
  * are not enough: on 0542, sig_paths 35 and 150 run through the same devices, yet the stock rows use 150 (147 for B1)
  * only next to a high band (B41), and the donor does the same next to B7. A build that took a B7 + B3 pairing on LNA
@@ -311,8 +312,15 @@ class ResourceTranslator(
                 var add = 0
                 var clash = false
                 for (i in 0 until depth) {
-                    if (bands[i] == bands[depth]) continue
                     val left = chosen[i]!!
+                    if (bands[i] == bands[depth]) {
+                        // Two carriers of one band: the same receivers and PLL, or none in common (every stock row).
+                        if (left.receivers != option.receivers && left.receivers.any { it in option.receivers }) {
+                            clash = true
+                            break
+                        }
+                        continue
+                    }
                     if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs } || left.sharesReceiverWith(option)) {
                         clash = true
                         break

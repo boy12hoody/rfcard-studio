@@ -7,7 +7,9 @@ package im.hiroki.rfcardstudio.rfcard
  * RES field 5 keeps the EN-DC route tables next to the LTE ones in the same format: field 100 / 102 / 104 / 106 for
  * 2 / 3 / 4 / 5 band components, LTE components first (NR-CA: 68–76). A descriptor's byte 2 has the RX layers in its
  * high nibble and the technology in its low nibble (2 = LTE, 7 = NR); a mapping's second index picks the resource
- * from 5.31 for an LTE component and from 5.61 for an NR one (contiguous NR carriers index 5.65 / 5.66; not built).
+ * from 5.31 for an LTE component and from 5.61 for an NR one; a contiguous NR component (descriptor byte 4 bit 0x10, DL
+ * class C or D) indexes 5.65 / 5.66 instead, lists of two / three 5.61 indexes, one per carrier, each carrier holding
+ * receivers and an RX PLL of its own (0542 n78C: devices 8–11 on PLL 2 and 4–7 on PLL 1, both on paths 136–139).
  * The RRC side is field 7: 7.1 NR band groups, 7.5 EN-DC references and 7.9 their count, 7.14 / 7.15 the band group
  * index tuples per component count and 7.16 the combo properties. A record matches its route row on (technology,
  * band, UL bandwidth, RX layers, DL bandwidth) per component.
@@ -17,8 +19,10 @@ package im.hiroki.rfcardstudio.rfcard
  * first) and keeping the rest; it must then use receive and transmit path sets the base card's own rows use, as many
  * receive paths as the descriptor has layers. Rows are checked against the base's cmn (no shared receive chain or LNA
  * input between bands, no antenna switch port set two ways where the stock rows never do), against the RX PLLs the
- * resources hold (no two bands on one, [resourceReceivers]; no stock row does) and its stock pairs (LTE mid/high-band
- * pairs, and LTE with n1 / n3, which share the LTE front end); n77 / n78 / n79 have their own receive chains. With
+ * resources hold (no two bands on one, [resourceReceivers]; no stock row does) and its stock pairs (mid/high-band
+ * pairs, LTE or NR: n1, n3, n7 ride B1, B3, B7's front end); n77 / n78 / n79 have their own receive chains. Two
+ * carriers of one band hold the same receivers and PLL or none in common, and the carriers of a contiguous component
+ * none in common, as in every stock row of 137 cards ([receiverRelation]). With
  * lowering, an LTE mid/high-band component may take one of the base's own 2RX resources (B7 on 0542). A translated
  * resource keeps the donor's PLLs; when they clash and lowering does not help, each component may take any of the
  * base's own resources of its band and shape instead (Translator.reassign).
@@ -27,9 +31,16 @@ package im.hiroki.rfcardstudio.rfcard
 object RfCardEndc {
 
     val ENDC_TABLE_FOR_COMPONENTS: Map<Int, Int> = mapOf(2 to 100, 3 to 102, 4 to 104, 5 to 106)
-    private val ENDC_FIELDS = listOf(100, 102, 104, 106)
-    private val LTE_FIELDS = listOf(36, 38, 40, 42, 44)
-    private val NRCA_FIELDS = listOf(68, 70, 72, 74, 76)
+    internal val ENDC_FIELDS = listOf(100, 102, 104, 106)
+    internal val LTE_FIELDS = listOf(36, 38, 40, 42, 44)
+
+    /**
+     * The RRC fields of one combo kind (references, their count, band group index tuples, segment offsets, properties):
+     * EN-DC 7.5 / 7.9 / 7.14 / 7.15 / 7.16, NR-CA 7.4 / 7.8 / 7.11 / 7.12 / 7.13, both on the 7.1 band groups.
+     */
+    internal val ENDC_RRC = listOf(5, 9, 14, 15, 16)
+    internal val NRCA_RRC = listOf(4, 8, 11, 12, 13)
+    internal val NRCA_FIELDS = listOf(68, 70, 72, 74, 76)
     private val COMPONENTS: Map<Int, Int> = linkedMapOf(
         36 to 1, 38 to 2, 40 to 3, 42 to 4, 44 to 5, 68 to 1, 70 to 2, 72 to 3, 74 to 4, 76 to 5,
         100 to 2, 102 to 3, 104 to 4, 106 to 5,
@@ -47,6 +58,14 @@ object RfCardEndc {
     /** Lists of ints in Python's tuple order. */
     private val LIST_ORDER = Comparator<List<Int>> { a, b ->
         for (i in 0 until minOf(a.size, b.size)) if (a[i] != b[i]) return@Comparator a[i].compareTo(b[i])
+        a.size.compareTo(b.size)
+    }
+    /** Lists of resource lists (a contiguous component's carriers) in Python's tuple order. */
+    private val ELEMENTS_ORDER = Comparator<List<List<Int>>> { a, b ->
+        for (i in 0 until minOf(a.size, b.size)) {
+            val c = LIST_ORDER.compare(a[i], b[i])
+            if (c != 0) return@Comparator c
+        }
         a.size.compareTo(b.size)
     }
     private const val ENDC_VOTE_WEIGHT = 1000
@@ -112,7 +131,7 @@ object RfCardEndc {
         return values
     }
 
-    private fun rxPaths(values: List<Int>): List<Int> = (2 until 10 step 2).map { values[it] }.filter { it != 255 }
+    internal fun rxPaths(values: List<Int>): List<Int> = (2 until 10 step 2).map { values[it] }.filter { it != 255 }
     private fun txPaths(values: List<Int>): List<Int> = (10 until 14 step 2).map { values[it] }.filter { it != 255 }
 
     private fun compareBytes(a: ByteKey, b: ByteKey): Int {
@@ -127,7 +146,7 @@ object RfCardEndc {
 
     private val BYTES_ORDER = Comparator<ByteKey> { a, b -> compareBytes(a, b) }
 
-    private fun compareInts(a: List<Int>, b: List<Int>): Int {
+    internal fun compareInts(a: List<Int>, b: List<Int>): Int {
         for (i in 0 until minOf(a.size, b.size)) {
             val c = a[i].compareTo(b[i])
             if (c != 0) return c
@@ -144,6 +163,30 @@ object RfCardEndc {
         if (p <= q) (p.toLong() shl 32) or q.toLong() else (q.toLong() shl 32) or p.toLong()
 
     private fun tagOf(tech: Int, band: Int) = "${if (tech == LTE_TECH) "B" else "n"}$band"
+
+    /**
+     * How two carriers of one band sit on the receivers (res_endc.py receiver_relation): "same" (the same devices and
+     * PLL), "apart" (none in common) or null (some in common, which no stock row does).
+     */
+    internal fun receiverRelation(va: List<Int>, vc: List<Int>): String? {
+        val ra = resourceReceivers(va)
+        val rc = resourceReceivers(vc)
+        return when {
+            ra == rc -> "same"
+            ra.none { it in rc } -> "apart"
+            else -> null
+        }
+    }
+
+    /**
+     * Null when an NR band group's DL class is built (A; C through 5.65; D through 5.66, which SM8975 cards do not
+     * keep), else why not (res_endc.py nr_class_reason).
+     */
+    internal fun nrClassReason(bg: ByteKey, ki: Boolean): String? {
+        val cls = bgGet(bg, "dl_bw_class")
+        if (cls == 1 || cls == 3 || (cls == 4 && !ki)) return null
+        return "NR DL class ${if (cls != 0) (64 + cls).toChar() else '_'} is not built"
+    }
 
     /** One component of a route row. */
     class Comp(
@@ -163,8 +206,8 @@ object RfCardEndc {
         val mappings: List<Pair<Int, Int>>
         val r31: List<List<Int>>
         val r61: List<List<Int>>
-        private val r65: List<List<Int>>
-        private val r66: List<List<Int>>
+        internal val r65: List<List<Int>>
+        internal val r66: List<List<Int>>
         val rows = LinkedHashMap<Int, List<List<Int>>>()
 
         init {
@@ -216,7 +259,7 @@ object RfCardEndc {
         fun components(row: List<Int>): List<Comp> = row.dropLast(1).map(::component)
     }
 
-    private fun descriptorSignature(d: ByteKey): List<Int> {
+    internal fun descriptorSignature(d: ByteKey): List<Int> {
         val x = d.bytes
         return listOf(
             RfDescriptor.tech(x), RfDescriptor.band(x), if (RfDescriptor.hasUl(x)) RfDescriptor.ulBandwidth(x) else 0,
@@ -224,7 +267,7 @@ object RfCardEndc {
         )
     }
 
-    private fun bgSignature(bg: ByteKey): List<Int> {
+    internal fun bgSignature(bg: ByteKey): List<Int> {
         val tech = when (bgGet(bg, "tech")) {
             1 -> LTE_TECH
             2 -> NR_TECH
@@ -237,12 +280,12 @@ object RfCardEndc {
     private fun sortedSignature(signatures: List<List<Int>>): List<List<Int>> = signatures.sortedWith(INTS_ORDER)
 
     /** The sort key of an EN-DC route row: the number of NR components, then the band of each in row order. */
-    private fun rowKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> {
+    internal fun rowKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> {
         val ds = row.dropLast(1).map { descriptors[mappings[it].first] }
         return listOf(ds.count { RfDescriptor.tech(it.bytes) == NR_TECH }) + ds.map { RfDescriptor.band(it.bytes) }
     }
 
-    private fun lowerBound(keys: List<List<Int>>, key: List<Int>): Int {
+    internal fun lowerBound(keys: List<List<Int>>, key: List<Int>): Int {
         var lo = 0
         var hi = keys.size
         while (lo < hi) {
@@ -252,7 +295,7 @@ object RfCardEndc {
         return lo
     }
 
-    private fun upperBound(keys: List<List<Int>>, key: List<Int>): Int {
+    internal fun upperBound(keys: List<List<Int>>, key: List<Int>): Int {
         var lo = 0
         var hi = keys.size
         while (lo < hi) {
@@ -262,10 +305,10 @@ object RfCardEndc {
         return lo
     }
 
-    private fun inOrder(keys: List<List<Int>>): Boolean = (1 until keys.size).none { compareInts(keys[it], keys[it - 1]) < 0 }
+    internal fun inOrder(keys: List<List<Int>>): Boolean = (1 until keys.size).none { compareInts(keys[it], keys[it - 1]) < 0 }
 
-    /** The EN-DC part of RES field 7 (res_endc.py Rrc). */
-    private class Rrc(val raw: ByteArray) {
+    /** The EN-DC (with [NRCA_RRC], the NR-CA) part of RES field 7 (res_endc.py Rrc). */
+    internal class Rrc(val raw: ByteArray, private val numbers: List<Int> = ENDC_RRC) {
         val bgs: ByteArray
         val refs: List<Pair<Int, Int>>
         val index: List<Int>
@@ -275,15 +318,16 @@ object RfCardEndc {
 
         init {
             val f = protobufFields(raw)
+            val (fRefs, fCount, fIndex, fOffsets, fProps) = numbers
             bgs = field(f, 1).valueBytes
-            val r = field(f, 5).valueBytes
-            val count = field(f, 9).valueVarint.toInt()
+            val r = field(f, fRefs).valueBytes
+            val count = field(f, fCount).valueVarint.toInt()
             refs = (0 until r.size / 4).map { u16le(r, it * 4) to u16le(r, it * 4 + 2) }.take(count)
-            if (refs.size != count || r.size != 4 * count) throw IllegalArgumentException("RRC field 7.5 does not hold 7.9 references")
-            val ix = field(f, 14).valueBytes
+            if (refs.size != count || r.size != 4 * count) throw IllegalArgumentException("RRC field 7.$fRefs does not hold 7.$fCount references")
+            val ix = field(f, fIndex).valueBytes
             index = (0 until ix.size / 2).map { u16le(ix, it * 2) }
-            offsets = packedVarints(field(f, 15).valueBytes)
-            val p = field(f, 16).valueBytes
+            offsets = packedVarints(field(f, fOffsets).valueBytes)
+            val p = field(f, fProps).valueBytes
             props = (0 until p.size / 12).map { ByteKey(p.copyOfRange(it * 12, it * 12 + 12)) }
             segments = readSegments()
         }
@@ -304,7 +348,7 @@ object RfCardEndc {
                 segments[n] = (0 until sizes.getValue(n)).map { k -> index.subList(start + n * k, start + n * k + n).toList() }
             }
             val (rebuilt, rebuiltOffsets) = encodeSegments(segments)
-            if (rebuilt != index || rebuiltOffsets != offsets) throw IllegalArgumentException("RRC field 7.14 / 7.15 layout not understood")
+            if (rebuilt != index || rebuiltOffsets != offsets) throw IllegalArgumentException("RRC field 7.${numbers[2]} / 7.${numbers[3]} layout not understood")
             return segments
         }
 
@@ -391,7 +435,6 @@ object RfCardEndc {
         return out
     }
 
-    /** res_endc.py EndcTranslator. */
     /**
      * Translators kept across [add] calls on one base card (as shipped) and one cmn, by donor card: a donor's routes
      * translate the same in its single build and in the merged one. Each one is used by one call at a time.
@@ -400,8 +443,13 @@ object RfCardEndc {
         internal val byDonor = java.util.concurrent.ConcurrentHashMap<String, Any>()
     }
 
-    private class Translator(val stock: Card, donor: Card, cmnRaw: ByteArray) {
-        val cmn = cmnPaths(cmnRaw)
+    /**
+     * res_endc.py EndcTranslator: translates donor rows (EN-DC or NR-CA) to the base card's resources and checks them
+     * against its cmn and stock rows. A component's resources are a list of 5.31 / 5.61 values: one, or one per
+     * carrier of a contiguous NR component.
+     */
+    internal class Translator(val stock: Card, donor: Card, cmnRaw: ByteArray) {
+        private val cmn = cmnPaths(cmnRaw)
         val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
         val associated = HashMap<Int, Int>()
         val pairs = HashSet<Long>()
@@ -412,10 +460,13 @@ object RfCardEndc {
 
         /** The base's own resources by (technology, band, RX count, TX count), sorted as Python sorts tuples ([reassign]). */
         val own = HashMap<List<Int>, List<List<Int>>>()
+
+        /** The base's own contiguous resource lists by (technology, band, DL class, TX count of the first carrier). */
+        val ownContiguous = HashMap<List<Int>, List<List<List<Int>>>>()
         val rxSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val txSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val candidates = HashMap<List<Int>, List<Int>>()
-        private val plans = HashMap<Pair<List<Int>, Boolean>, Triple<List<List<Int>>?, List<Int>, String?>>()
+        private val plans = HashMap<Pair<List<Int>, Boolean>, Triple<List<List<List<Int>>>?, List<Int>, String?>>()
 
         /** [plan] of a donor row (table, row index), kept: it depends on nothing but the two cards and the cmn. */
         fun planRow(row: List<Int>, comps: List<Comp>, lower: Boolean) = plans.getOrPut(row to lower) { plan(comps, lower) }
@@ -466,11 +517,17 @@ object RfCardEndc {
             val endcUse = HashMap<List<Int>, HashSet<Int>>()
             val otherUse = HashMap<List<Int>, HashSet<Int>>()
             val ownSets = HashMap<List<Int>, HashSet<List<Int>>>()
+            val ownContiguousSets = HashMap<List<Int>, HashSet<List<List<Int>>>>()
             for ((number, table) in stock.rows) {
                 for (row in table) {
                     val comps = stock.components(row)
                     for (c in comps) {
-                        if (!c.contiguous) {
+                        if (c.contiguous) {
+                            if (c.resources.isNotEmpty()) {
+                                val key = listOf(c.tech, c.band, RfDescriptor.dlClass(c.descriptor.bytes), txPaths(c.resources[0]).size)
+                                ownContiguousSets.getOrPut(key) { HashSet() }.add(c.resources)
+                            }
+                        } else {
                             val values = c.resources[0]
                             ownSets.getOrPut(listOf(c.tech, c.band, rxPaths(values).size, txPaths(values).size)) { HashSet() }.add(values)
                         }
@@ -515,6 +572,7 @@ object RfCardEndc {
                 candidates[key] = endc.sorted() + (other - endc).sorted()
             }
             ownSets.forEach { (key, values) -> own[key] = values.sortedWith(LIST_ORDER) }
+            ownContiguousSets.forEach { (key, values) -> ownContiguous[key] = values.sortedWith(ELEMENTS_ORDER) }
         }
 
         fun switches(paths: List<Int>): Map<Pair<Int, Int>, Int> {
@@ -523,9 +581,9 @@ object RfCardEndc {
             return out
         }
 
-        /** The donor component's resource with the base card's sig_paths, or null and why not. */
-        fun translate(comp: Comp): Pair<List<Int>?, String?> {
-            val values = comp.resources[0].toMutableList()
+        /** One donor resource with the base card's sig_paths, or null and why not. */
+        private fun translateValues(comp: Comp, donorValues: List<Int>): Pair<List<Int>?, String?> {
+            val values = donorValues.toMutableList()
             val tag = tagOf(comp.tech, comp.band)
             for (k in 2 until 14 step 2) {
                 if (values[k] == 255) continue
@@ -548,46 +606,74 @@ object RfCardEndc {
             return values to null
         }
 
-        /** Null when the row of (component, resource values) passes, else why not. */
-        fun check(parts: List<Pair<Comp, List<Int>>>): String? {
+        /** The donor component's resources (one per carrier) with the base card's sig_paths, or null and why not. */
+        fun translate(comp: Comp): Pair<List<List<Int>>?, String?> {
+            if (comp.resources.isEmpty()) return null to "${tagOf(comp.tech, comp.band)} contiguous carriers have no resource list"
+            val out = ArrayList<List<Int>>()
+            for (values in comp.resources) {
+                val (translated, reason) = translateValues(comp, values)
+                if (reason != null) return null to reason
+                out.add(translated!!)
+            }
+            return out to null
+        }
+
+        /** Null when a carrier of one band and a carrier of another may share a row, else why not. */
+        private fun checkPair(a: Comp, va: List<Int>, c: Comp, vc: List<Int>): String? {
+            val label = "${tagOf(a.tech, a.band)}/${tagOf(c.tech, c.band)}"
+            if (resourcePaths(va).toSet().intersect(resourcePaths(vc).toSet()).isNotEmpty()) return "$label repeat a sig_path"
+            if (resourceReceivers(va).any { it in resourceReceivers(vc) } && (va to vc) !in sharedReceivers) {
+                return "$label hold one receiver"
+            }
+            val ra = rxPaths(va)
+            val rc = rxPaths(vc)
+            val chainsA = ra.mapNotNull { cmn[it]?.receive }.toSet()
+            val chainsC = rc.mapNotNull { cmn[it]?.receive }.toSet()
+            if (chainsA.intersect(chainsC).isNotEmpty()) return "$label share a receive chain"
+            val lnaA = ra.flatMap { cmn[it]?.lna ?: emptySet() }.toSet()
+            val lnaC = rc.flatMap { cmn[it]?.lna ?: emptySet() }.toSet()
+            if (lnaA.intersect(lnaC).isNotEmpty()) return "$label share an LNA input"
+            val sa = switches(ra)
+            val sc = switches(rc)
+            if (sa.keys.intersect(sc.keys).any { sa[it] != sc[it] && it !in mixedSwitches }) return "$label set an antenna switch two ways"
+            if (a.band in LOW_BANDS || c.band in LOW_BANDS) return null
+            if ((a.tech == NR_TECH && a.band in SEPARATE_NR_BANDS) || (c.tech == NR_TECH && c.band in SEPARATE_NR_BANDS)) return null
+            var unseen = 0
+            for (p in resourcePaths(va)) for (q in resourcePaths(vc)) if (pairKey(p, q) !in pairs) unseen++
+            if (unseen > 0) return "$label: $unseen sig_path pairs the base card never routes together"
+            return null
+        }
+
+        /** Null when the row of (component, resources per carrier) passes, else why not. */
+        fun check(parts: List<Pair<Comp, List<List<Int>>>>): String? {
+            for ((comp, elements) in parts) {
+                for (i in elements.indices) for (j in i + 1 until elements.size) {
+                    if (resourceReceivers(elements[i]).any { it in resourceReceivers(elements[j]) }) {
+                        return "${tagOf(comp.tech, comp.band)} contiguous carriers share receivers"
+                    }
+                }
+            }
             for (i in parts.indices) {
                 for (j in i + 1 until parts.size) {
-                    val (a, va) = parts[i]
-                    val (c, vc) = parts[j]
-                    if (a.tech == c.tech && a.band == c.band) continue
-                    val label = "${tagOf(a.tech, a.band)}/${tagOf(c.tech, c.band)}"
-                    if (resourcePaths(va).toSet().intersect(resourcePaths(vc).toSet()).isNotEmpty()) return "$label repeat a sig_path"
-                    if (resourceReceivers(va).any { it in resourceReceivers(vc) } && (va to vc) !in sharedReceivers) {
-                        return "$label hold one receiver"
+                    val (a, ea) = parts[i]
+                    val (c, ec) = parts[j]
+                    val same = a.tech == c.tech && a.band == c.band
+                    for (va in ea) {
+                        for (vc in ec) {
+                            val reason = if (same) checkSameBand(a, va, vc) else checkPair(a, va, c, vc)
+                            if (reason != null) return reason
+                        }
                     }
-                    val ra = rxPaths(va)
-                    val rc = rxPaths(vc)
-                    val chainsA = ra.mapNotNull { cmn[it]?.receive }.toSet()
-                    val chainsC = rc.mapNotNull { cmn[it]?.receive }.toSet()
-                    if (chainsA.intersect(chainsC).isNotEmpty()) return "$label share a receive chain"
-                    val lnaA = ra.flatMap { cmn[it]?.lna ?: emptySet() }.toSet()
-                    val lnaC = rc.flatMap { cmn[it]?.lna ?: emptySet() }.toSet()
-                    if (lnaA.intersect(lnaC).isNotEmpty()) return "$label share an LNA input"
-                    val sa = switches(ra)
-                    val sc = switches(rc)
-                    if (sa.keys.intersect(sc.keys).any { sa[it] != sc[it] && it !in mixedSwitches }) return "$label set an antenna switch two ways"
-                    if (a.band in LOW_BANDS || c.band in LOW_BANDS) continue
-                    if ((a.tech == NR_TECH && a.band in SEPARATE_NR_BANDS) || (c.tech == NR_TECH && c.band in SEPARATE_NR_BANDS)) continue
-                    if (a.tech == NR_TECH && c.tech == NR_TECH) continue
-                    var unseen = 0
-                    for (p in resourcePaths(va)) for (q in resourcePaths(vc)) if (pairKey(p, q) !in pairs) unseen++
-                    if (unseen > 0) return "$label: $unseen sig_path pairs the base card never routes together"
                 }
             }
             return null
         }
 
         /** (resources per component, lowered component indexes) or (null, why not) (res_endc.py plan). */
-        fun plan(comps: List<Comp>, lower: Boolean): Triple<List<List<Int>>?, List<Int>, String?> {
-            val exact = ArrayList<List<Int>?>()
+        fun plan(comps: List<Comp>, lower: Boolean): Triple<List<List<List<Int>>>?, List<Int>, String?> {
+            val exact = ArrayList<List<List<Int>>?>()
             val reasons = ArrayList<String>()
             for (comp in comps) {
-                if (comp.contiguous) return Triple(null, emptyList(), "NR contiguous carriers (5.65 / 5.66) are not built")
                 val (values, reason) = translate(comp)
                 exact.add(values)
                 if (reason != null) reasons.add(reason)
@@ -605,7 +691,7 @@ object RfCardEndc {
                         when {
                             i in chosen -> {
                                 val shape = listOf(comps[i].band, 2, resourceShape(comps[i].resources[0]).second)
-                                (candidates[shape] ?: emptyList()).map { stock.r31[it] }
+                                (candidates[shape] ?: emptyList()).map { listOf(stock.r31[it]) }
                             }
                             exact[i] != null -> listOf(exact[i]!!)
                             else -> emptyList()
@@ -623,23 +709,28 @@ object RfCardEndc {
 
         /**
          * The row with the base's own resources on PLLs its bands do not share (res_endc.py reassign): each component
-         * keeps its translated resource or takes one of the base's own of its band, RX count (the descriptor's layers)
-         * and TX count; with [lower], a 4RX LTE mid/high-band component may also take a 2RX one. A translated resource
-         * keeps the donor's PLLs, which can put two bands on one; 7A-7A-8A+n78A with UL on B8 comes out as B8 [63, 64]
-         * + TX 66 on PLL 0, n78 on PLL 1 and B7 [55, 58] on PLL 2.
+         * keeps its translated resources or takes the base's own of its band, RX count (the descriptor's layers) and
+         * TX count (a contiguous component: one of the base's own resource lists of its band, DL class and TX count);
+         * with [lower], a 4RX LTE mid/high-band component may also take a 2RX one. A translated resource keeps the
+         * donor's PLLs, which can put two bands on one; 7A-7A-8A+n78A with UL on B8 comes out as B8 [63, 64] + TX 66
+         * on PLL 0, n78 on PLL 1 and B7 [55, 58] on PLL 2.
          */
-        private fun reassign(comps: List<Comp>, exact: List<List<Int>?>, lower: Boolean, reason: String): Triple<List<List<Int>>?, List<Int>, String?> {
-            val options = ArrayList<List<List<Int>>>()
+        private fun reassign(comps: List<Comp>, exact: List<List<List<Int>>?>, lower: Boolean, reason: String): Triple<List<List<List<Int>>>?, List<Int>, String?> {
+            val options = ArrayList<List<List<List<Int>>>>()
             var count = 1L
             for ((i, comp) in comps.withIndex()) {
-                val values = comp.resources[0]
-                val layers = RfDescriptor.rxLayers(comp.descriptor.bytes)
-                val key = listOf(comp.tech, comp.band, layers, txPaths(values).size)
-                val choices = ArrayList<List<Int>>()
+                if (comp.resources.isEmpty()) return Triple(null, emptyList(), reason)
+                val choices = ArrayList<List<List<Int>>>()
                 exact[i]?.let { choices.add(it) }
-                choices.addAll(own[key] ?: emptyList())
-                if (lower && comp.tech == LTE_TECH && comp.band !in LOW_BANDS && layers == 4) {
-                    choices.addAll(own[listOf(comp.tech, comp.band, 2, key[3])] ?: emptyList())
+                val txCount = txPaths(comp.resources[0]).size
+                if (comp.contiguous) {
+                    choices.addAll(ownContiguous[listOf(comp.tech, comp.band, RfDescriptor.dlClass(comp.descriptor.bytes), txCount)] ?: emptyList())
+                } else {
+                    val layers = RfDescriptor.rxLayers(comp.descriptor.bytes)
+                    choices.addAll((own[listOf(comp.tech, comp.band, layers, txCount)] ?: emptyList()).map { listOf(it) })
+                    if (lower && comp.tech == LTE_TECH && comp.band !in LOW_BANDS && layers == 4) {
+                        choices.addAll((own[listOf(comp.tech, comp.band, 2, txCount)] ?: emptyList()).map { listOf(it) })
+                    }
                 }
                 if (choices.isEmpty()) return Triple(null, emptyList(), reason)
                 options.add(choices)
@@ -647,12 +738,12 @@ object RfCardEndc {
                 if (count > REASSIGN_LIMIT) return Triple(null, emptyList(), reason)
             }
             val found = firstPassing(comps, options) ?: return Triple(null, emptyList(), reason)
-            val lowered = comps.indices.filter { RfDescriptor.rxLayers(comps[it].descriptor.bytes) == 4 && rxPaths(found[it]).size == 2 }
+            val lowered = comps.indices.filter { RfDescriptor.rxLayers(comps[it].descriptor.bytes) == 4 && rxPaths(found[it][0]).size == 2 }
             return Triple(found, lowered, null)
         }
 
         /** The first combination in itertools.product order (last component fastest) that passes [check]. */
-        private fun firstPassing(comps: List<Comp>, options: List<List<List<Int>>>): List<List<Int>>? {
+        private fun firstPassing(comps: List<Comp>, options: List<List<List<List<Int>>>>): List<List<List<Int>>>? {
             if (options.any { it.isEmpty() }) return null
             val picked = IntArray(options.size)
             while (true) {
@@ -667,6 +758,166 @@ object RfCardEndc {
                 }
                 if (at < 0) return null
             }
+        }
+
+        companion object {
+            /**
+             * Null when two carriers of one band, in two components of a row, hold the same receivers and PLL or none
+             * in common (every stock row of 137 cards), else why not.
+             */
+            fun checkSameBand(comp: Comp, va: List<Int>, vc: List<Int>): String? =
+                if (receiverRelation(va, vc) == null) "${tagOf(comp.tech, comp.band)} carriers share a PLL but not its receivers" else null
+        }
+    }
+
+    /** A field 5.65 / 5.66 entry: the 5.61 indexes of a contiguous component's carriers (res_endc.py encode_list). */
+    private fun encodeList(indexes: List<Int>): ByteArray {
+        val packed = concat(indexes.map { encodeVarint(it.toLong()) })
+        return byteArrayOf(0x0a) + encodeVarint(packed.size.toLong()) + packed
+    }
+
+    /**
+     * Appends entries of field [number] after its last one or, when the message has none, after the last entry of the
+     * first field of [after] it holds (res_endc.py insert_repeated_at).
+     */
+    private fun insertRepeatedAt(data: ByteArray, number: Int, payloads: List<ByteArray>, after: List<Int>): ByteArray {
+        val entries = protobufFields(data)
+        val own = entries.filter { it.number == number }
+        val position = if (own.isNotEmpty()) {
+            own.last().end
+        } else {
+            val anchor = after.firstOrNull { n -> entries.any { it.number == n } } ?: throw IllegalStateException("cannot place field $number")
+            entries.last { it.number == anchor }.end
+        }
+        val encoded = concat(payloads.map { encodeVarint((number.toLong() shl 3) or 2) + encodeVarint(it.size.toLong()) + it })
+        return data.copyOfRange(0, position) + encoded + data.copyOfRange(position, data.size)
+    }
+
+    /** 5.65 or 5.66: the resource list a contiguous NR descriptor indexes (DL class C / D). */
+    private fun contiguousList(d: ByteKey): Int = if (RfDescriptor.dlClass(d.bytes) == 3) 65 else 66
+
+    /** The resources of a row's components, per carrier; null when a contiguous list is missing (res_endc.py component_resources). */
+    internal fun componentResources(comps: List<Comp>): List<List<List<Int>>>? =
+        if (comps.any { it.resources.isEmpty() }) null else comps.map { it.resources }
+
+    /**
+     * Appends descriptors (6.1), mappings (6.3), resources (5.31, 5.61), contiguous resource lists (5.65, 5.66) and
+     * route rows to a card, leaving every original entry where it is (res_endc.py RouteBuilder).
+     */
+    internal class RouteBuilder(val card: Card) {
+        val descriptors = card.descriptors.toMutableList()
+        val mappings = card.mappings.toMutableList()
+        val tables: Map<Int, MutableList<List<Int>>> = linkedMapOf(
+            31 to card.r31.toMutableList(), 61 to card.r61.toMutableList(),
+            65 to card.r65.toMutableList(), 66 to card.r66.toMutableList(),
+        )
+        private val lookups: Map<Int, HashMap<List<Int>, Int>> = tables.mapValues { (_, table) ->
+            HashMap<List<Int>, Int>().also { lookup -> table.forEachIndexed { i, v -> lookup.putIfAbsent(v, i) } }
+        }
+        private val descriptorLookup = HashMap<ByteKey, Int>().also { lookup -> descriptors.forEachIndexed { i, d -> lookup.putIfAbsent(d, i) } }
+        private val mappingLookup = HashMap<Pair<ByteKey, Int>, Int>().also { lookup ->
+            mappings.forEachIndexed { i, (a, b) -> lookup.putIfAbsent(descriptors[a] to b, i) }
+        }
+        val rows = LinkedHashMap<Int, MutableList<List<Int>>>().also { out -> card.rows.forEach { (n, t) -> out[n] = t.toMutableList() } }
+        val appended = LinkedHashMap<Int, MutableList<List<Int>>>()
+
+        private fun indexOf(number: Int, item: List<Int>): Int {
+            val lookup = lookups.getValue(number)
+            return lookup[item] ?: run {
+                val table = tables.getValue(number)
+                table.add(item)
+                (table.size - 1).also { lookup[item] = it }
+            }
+        }
+
+        /** The route ID (mapping) of descriptor [d] on the resources [elements] (one per carrier). */
+        fun routeId(d: ByteKey, elements: List<List<Int>>): Int {
+            val b = if (RfDescriptor.contiguousNr(d.bytes)) {
+                indexOf(contiguousList(d), elements.map { indexOf(61, it) })
+            } else {
+                indexOf(if (RfDescriptor.tech(d.bytes) == NR_TECH) 61 else 31, elements[0])
+            }
+            return mappingLookup[d to b] ?: run {
+                val a = descriptorLookup[d] ?: run {
+                    descriptors.add(d)
+                    (descriptors.size - 1).also { descriptorLookup[d] = it }
+                }
+                mappings.add(a to b)
+                (mappings.size - 1).also { mappingLookup[d to b] = it }
+            }
+        }
+
+        /** Inserts a row where it sorts by [key] (after the rows of an equal key) and returns it. */
+        fun addRow(
+            number: Int,
+            rowDescriptors: List<ByteKey>,
+            resources: List<List<List<Int>>>,
+            terminator: Int,
+            key: (List<Int>, List<ByteKey>, List<Pair<Int, Int>>) -> List<Int>,
+        ): List<Int> {
+            val row = rowDescriptors.indices.map { routeId(rowDescriptors[it], resources[it]) } + terminator
+            val table = rows.getOrPut(number) { mutableListOf() }
+            val keys = table.map { key(it, descriptors, mappings) }
+            table.add(upperBound(keys, key(row, descriptors, mappings)), row)
+            appended.getOrPut(number) { mutableListOf() }.add(row)
+            return row
+        }
+
+        fun field6(): ByteArray = replaceFields(
+            card.top6,
+            mapOf(
+                1 to concat(descriptors.map { it.bytes }), 2 to descriptors.size.toLong(),
+                3 to concat(mappings.map { (a, b) -> u16Row(listOf(a, b)) }), 4 to mappings.size.toLong(),
+            ),
+        )
+
+        /**
+         * Field 5 with the appended rows, resources and lists. A route table the card lacks goes after the highest
+         * table below it of its family ([families]: the field numbers of each kind of table).
+         */
+        fun field5(families: List<List<Int>>): ByteArray {
+            val entries = protobufFields(card.field5)
+            val present = entries.map { it.number }.toSet()
+            val replacements = LinkedHashMap<Int, Any>()
+            val inserts = ArrayList<Triple<Int, Int, ByteArray>>()
+            for (number in appended.keys.sorted()) {
+                val payload = concat(rows.getValue(number).map(::u16Row))
+                if (number in present) {
+                    replacements[number] = payload
+                    continue
+                }
+                val family = families.first { number in it }
+                val lowerFields = family.filter { n -> n < number && (n in present || inserts.any { it.second == n }) }
+                check(lowerFields.isNotEmpty()) { "cannot place new route field $number" }
+                inserts.add(Triple(lowerFields.max(), number, payload))
+            }
+            val r31 = tables.getValue(31)
+            val r61 = tables.getValue(61)
+            val r65 = tables.getValue(65)
+            val r66 = tables.getValue(66)
+            if (r31.size > card.r31.size) replacements[32] = r31.size.toLong()
+            if (r61.size > card.r61.size) replacements[62] = r61.size.toLong()
+            var field5 = if (replacements.isNotEmpty()) replaceFields(card.field5, replacements) else card.field5
+            for ((existing, number, payload) in inserts) field5 = RfCardGenerator.insertAfter(field5, existing, number, payload)
+            if (r31.size > card.r31.size) field5 = RfCardGenerator.insertRepeatedAfter(field5, 31, r31.drop(card.r31.size).map(::encodeResource))
+            if (r61.size > card.r61.size) field5 = RfCardGenerator.insertRepeatedAfter(field5, 61, r61.drop(card.r61.size).map(::encodeResource))
+            if (r65.size > card.r65.size) field5 = insertRepeatedAt(field5, 65, r65.drop(card.r65.size).map(::encodeList), listOf(62, 61))
+            if (r66.size > card.r66.size) field5 = insertRepeatedAt(field5, 66, r66.drop(card.r66.size).map(::encodeList), listOf(65, 62, 61))
+            return field5
+        }
+
+        /** Throws when [check] (the rebuilt card) changed an original descriptor, mapping, resource, list or row. */
+        fun checkOriginal(check: Card) {
+            check(check.descriptors.take(card.descriptors.size) == card.descriptors && check.mappings.take(card.mappings.size) == card.mappings) {
+                "original descriptors or mappings changed"
+            }
+            check(check.r31.take(card.r31.size) == card.r31 && check.r61.take(card.r61.size) == card.r61) { "original 5.31 / 5.61 resources changed" }
+            check(check.r65.take(card.r65.size) == card.r65 && check.r66.take(card.r66.size) == card.r66) { "original 5.65 / 5.66 resource lists changed" }
+            for ((number, table) in card.rows) {
+                val added = appended[number] ?: emptyList<List<Int>>()
+                check((check.rows[number] ?: emptyList()).filter { it !in added } == table) { "original route field $number changed" }
+            }
+            for (number in appended.keys) check(check.rows[number] == rows[number]) { "route field $number did not come out as built" }
         }
     }
 
@@ -790,7 +1041,7 @@ object RfCardEndc {
         return rrc.refs.indices.mapNotNull { k ->
             val bgs = rrc.record(k).first
             if (bgs.any { bgGet(it, "tech") !in setOf(1, 2) || bgGet(it, "dl_bw_class") == 0 }) return@mapNotNull null
-            if (bgs.any { bgGet(it, "tech") == 2 && bgGet(it, "dl_bw_class") > 1 }) return@mapNotNull null
+            if (bgs.any { bgGet(it, "tech") == 2 && nrClassReason(it, RfDescriptor.isKi(card.descriptors[0].bytes)) != null }) return@mapNotNull null
             val number = ENDC_TABLE_FOR_COMPONENTS[bgs.size] ?: return@mapNotNull null
             recordExpression(bgs) to (index[number to sortedSignature(bgs.map(::bgSignature))] ?: 0)
         }
@@ -816,8 +1067,7 @@ object RfCardEndc {
         val field: Int,
         val donorRow: Int,
         val descriptors: List<ByteKey>,
-        val techs: List<Int>,
-        var resources: List<List<Int>>,
+        var resources: List<List<List<Int>>>,
         val terminator: Int,
         val bgs: List<ByteKey>,
         val prop: ByteKey,
@@ -854,6 +1104,7 @@ object RfCardEndc {
         val donorRrc = Rrc(field(protobufFields(donorRaw), 7).valueBytes)
         val translator = if (translators == null || donorCard.isEmpty()) Translator(stock, donor, cmnRaw)
         else translators.byDonor.getOrPut(donorCard) { Translator(stock, donor, cmnRaw) } as Translator
+        val ki = RfDescriptor.isKi(card.descriptors[0].bytes)
 
         val baseRecords = rrc.refs.indices.map { rrc.record(it) }
         // With several donors, [raw] already has what the earlier ones added: those records are skipped one by one,
@@ -885,8 +1136,9 @@ object RfCardEndc {
                 drop("a component is not a DL LTE or NR band group")
                 continue
             }
-            if (bgs.any { bgGet(it, "tech") == 2 && bgGet(it, "dl_bw_class") > 1 }) {
-                drop("NR contiguous carriers (5.65 / 5.66) are not built")
+            val classReason = bgs.filter { bgGet(it, "tech") == 2 }.firstNotNullOfOrNull { nrClassReason(it, ki) }
+            if (classReason != null) {
+                drop(classReason)
                 continue
             }
             val number = ENDC_TABLE_FOR_COMPONENTS[bgs.size]
@@ -932,7 +1184,7 @@ object RfCardEndc {
             addedSigs.add(signature)
             planned.add(
                 Planned(
-                    name, k, recordExpression(newBgs), number, hits[0], descriptors, comps.map { it.tech }, resources,
+                    name, k, recordExpression(newBgs), number, hits[0], descriptors, resources,
                     donorRow.last(), newBgs, prop, loweredBands,
                 ),
             )
@@ -943,24 +1195,6 @@ object RfCardEndc {
         }
 
         // Route side.
-        val descriptors = card.descriptors.toMutableList()
-        val mappings = card.mappings.toMutableList()
-        val r31 = card.r31.toMutableList()
-        val r61 = card.r61.toMutableList()
-        val descriptorLookup = HashMap<ByteKey, Int>()
-        descriptors.forEachIndexed { i, d -> descriptorLookup.putIfAbsent(d, i) }
-        val r31Lookup = HashMap<List<Int>, Int>()
-        r31.forEachIndexed { i, v -> r31Lookup.putIfAbsent(v, i) }
-        val r61Lookup = HashMap<List<Int>, Int>()
-        r61.forEachIndexed { i, v -> r61Lookup.putIfAbsent(v, i) }
-        val mappingLookup = HashMap<Pair<ByteKey, Int>, Int>()
-        mappings.forEachIndexed { i, (a, b) -> mappingLookup.putIfAbsent(descriptors[a] to b, i) }
-        fun <T> indexOf(table: MutableList<T>, lookup: HashMap<T, Int>, item: T): Int =
-            lookup[item] ?: run {
-                table.add(item)
-                (table.size - 1).also { lookup[item] = it }
-            }
-
         // The modem matches an EN-DC record to its route row by the descriptors, so a second row with the same ones
         // would make that match ambiguous. When the base card already has a row for them, or an earlier record here
         // added one, the record takes that row, as an LTE donor's does (the first one's row stays).
@@ -968,14 +1202,14 @@ object RfCardEndc {
         // some 37,000 on the OnePlus 15 and 15R), so a record for those descriptors is left out rather than made ambiguous.
         val routeBySig = HashMap<Pair<Int, List<List<Int>>>, List<Int>>()
         val sigCount = HashMap<Pair<Int, List<List<Int>>>, Int>()
-        val rowResources = HashMap<List<Int>, List<List<Int>>?>()
+        val rowResources = HashMap<List<Int>, List<List<List<Int>>>?>()
         for (number in ENDC_FIELDS) {
             for (row in card.rows[number] ?: emptyList()) {
                 val comps = card.components(row)
                 val key = number to sortedSignature(comps.map { descriptorSignature(it.descriptor) })
                 routeBySig.putIfAbsent(key, row)
                 sigCount[key] = (sigCount[key] ?: 0) + 1
-                if (row !in rowResources) rowResources[row] = if (comps.any { it.contiguous }) null else comps.map { it.resources[0] }
+                if (row !in rowResources) rowResources[row] = componentResources(comps)
             }
         }
         val kept = ArrayList<Planned>()
@@ -990,7 +1224,7 @@ object RfCardEndc {
             if (existing != null) {
                 val resources = rowResources[existing]
                 if (resources == null) {
-                    dropped.add(Dropped(plan.target, plan.donorRecordIndex, plan.expression, "the base card routes these descriptors as contiguous NR"))
+                    dropped.add(Dropped(plan.target, plan.donorRecordIndex, plan.expression, "the base card's row for these descriptors has no contiguous resource list"))
                     continue
                 }
                 plan.row = existing
@@ -1003,68 +1237,28 @@ object RfCardEndc {
             return raw to Summary(rrc.refs.size, 0, rrc.refs.size, 0, emptyMap(), dropped)
         }
 
-        val appended = LinkedHashMap<Int, MutableList<List<Int>>>()
+        for (number in ENDC_FIELDS) {
+            val table = card.rows[number] ?: emptyList()
+            check(inOrder(table.map { rowKey(it, card.descriptors, card.mappings) })) { "base EN-DC field $number is not in order; cannot insert rows into it" }
+        }
+        val builder = RouteBuilder(card)
         for (plan in planned) {
             if (plan.row != null) continue
-            val routeIds = plan.descriptors.indices.map { i ->
-                val d = plan.descriptors[i]
-                val values = plan.resources[i]
-                val b = if (plan.techs[i] == NR_TECH) indexOf(r61, r61Lookup, values) else indexOf(r31, r31Lookup, values)
-                mappingLookup[d to b] ?: run {
-                    mappings.add(indexOf(descriptors, descriptorLookup, d) to b)
-                    (mappings.size - 1).also { mappingLookup[d to b] = it }
-                }
-            }
-            val row = routeIds + plan.terminator
+            val row = builder.addRow(plan.field, plan.descriptors, plan.resources, plan.terminator, ::rowKey)
             plan.row = row
-            appended.getOrPut(plan.field) { mutableListOf() }.add(row)
             routeBySig[plan.field to sortedSignature(plan.descriptors.map(::descriptorSignature))] = row
             rowResources[row] = plan.resources
         }
-
-        val finalRows = LinkedHashMap<Int, List<List<Int>>>()
-        card.rows.forEach { (number, table) -> finalRows[number] = table }
-        for (number in ENDC_FIELDS) {
-            val table = card.rows[number] ?: emptyList()
-            check(inOrder(table.map { rowKey(it, descriptors, mappings) })) { "base EN-DC field $number is not in order; cannot insert rows into it" }
-        }
-        for ((number, added) in appended) {
-            val merged = (card.rows[number] ?: emptyList()).toMutableList()
-            for (row in added) {
-                val keys = merged.map { rowKey(it, descriptors, mappings) }
-                merged.add(upperBound(keys, rowKey(row, descriptors, mappings)), row)
-            }
-            finalRows[number] = merged
-        }
-
-        val newField6 = replaceFields(
-            card.top6,
-            mapOf(
-                1 to concat(descriptors.map { it.bytes }), 2 to descriptors.size.toLong(),
-                3 to concat(mappings.map { (a, b) -> u16Row(listOf(a, b)) }), 4 to mappings.size.toLong(),
-            ),
-        )
-        val entries = protobufFields(card.field5)
-        val replacements = LinkedHashMap<Int, Any>()
-        val inserts = ArrayList<Triple<Int, Int, ByteArray>>()
-        for (number in appended.keys.sorted()) {
-            val payload = concat(finalRows.getValue(number).map(::u16Row))
-            if (entries.any { it.number == number }) {
-                replacements[number] = payload
-            } else {
-                val lowerFields = ENDC_FIELDS.filter { n -> n < number && (entries.any { it.number == n } || inserts.any { it.second == n }) }
-                check(lowerFields.isNotEmpty()) { "cannot place new EN-DC route field $number" }
-                inserts.add(Triple(lowerFields.max(), number, payload))
-            }
-        }
-        if (r31.size > card.r31.size) replacements[32] = r31.size.toLong()
-        if (r61.size > card.r61.size) replacements[62] = r61.size.toLong()
-        var field5 = if (replacements.isNotEmpty()) replaceFields(card.field5, replacements) else card.field5
-        for ((existing, number, payload) in inserts) field5 = RfCardGenerator.insertAfter(field5, existing, number, payload)
-        if (r31.size > card.r31.size) field5 = RfCardGenerator.insertRepeatedAfter(field5, 31, r31.drop(card.r31.size).map(::encodeResource))
-        if (r61.size > card.r61.size) field5 = RfCardGenerator.insertRepeatedAfter(field5, 61, r61.drop(card.r61.size).map(::encodeResource))
+        val appended = builder.appended
+        val newField6 = builder.field6()
+        val field5 = builder.field5(listOf(ENDC_FIELDS))
 
         // RRC side.
+        fun <T> indexOf(table: MutableList<T>, lookup: HashMap<T, Int>, item: T): Int =
+            lookup[item] ?: run {
+                table.add(item)
+                (table.size - 1).also { lookup[item] = it }
+            }
         val bgList = (0 until rrc.bgCount).map(rrc::bg).toMutableList()
         val bgLookup = HashMap<ByteKey, Int>()
         bgList.forEachIndexed { i, bg -> bgLookup.putIfAbsent(bg, i) }
@@ -1112,15 +1306,10 @@ object RfCardEndc {
         // res_endc.py add_endc's validation, check for check.
         val checkCard = Card(newRaw)
         val checkRrc = Rrc(newRrc)
-        check(checkCard.descriptors.take(card.descriptors.size) == card.descriptors && checkCard.mappings.take(card.mappings.size) == card.mappings) {
-            "original descriptors or mappings changed"
-        }
-        check(checkCard.r31.take(card.r31.size) == card.r31 && checkCard.r61.take(card.r61.size) == card.r61) { "original 5.31 / 5.61 resources changed" }
+        builder.checkOriginal(checkCard)
         for (number in LTE_FIELDS + NRCA_FIELDS) check(checkCard.rows[number] == card.rows[number]) { "route field $number changed" }
         for (number in ENDC_FIELDS) {
-            val added = appended[number] ?: emptyList<List<Int>>()
             val rows = checkCard.rows[number] ?: emptyList()
-            check(rows.filter { it !in added } == (card.rows[number] ?: emptyList<List<Int>>())) { "original EN-DC field $number changed" }
             check(inOrder(rows.map { rowKey(it, checkCard.descriptors, checkCard.mappings) })) { "EN-DC field $number is out of order" }
         }
         check(rrc.refs.indices.map { checkRrc.record(it) } == baseRecords) { "original EN-DC records changed" }
@@ -1149,7 +1338,7 @@ object RfCardEndc {
             var position = lowerBound(keys, keys[at])
             while (position < keys.size && keys[position] == keys[at] && position != at) position++
             check(position == at) { "EN-DC row of ${plan.target} would not be found by the modem's search" }
-            check(checkCard.components(row).map { it.resources[0] } == plan.resources) { "EN-DC route mismatch for ${plan.target}" }
+            check(componentResources(checkCard.components(row)) == plan.resources) { "EN-DC route mismatch for ${plan.target}" }
             plan.finalRow = at
         }
 
@@ -1171,11 +1360,11 @@ object RfCardEndc {
             bandGroupsAfter = bgList.size,
             propertiesBefore = rrc.props.size,
             propertiesAfter = props.size,
-            lteResourcesAfter = r31.size,
+            lteResourcesAfter = builder.tables.getValue(31).size,
             nrResourcesBefore = card.r61.size,
-            nrResourcesAfter = r61.size,
-            descriptorsAfter = descriptors.size,
-            mappingsAfter = mappings.size,
+            nrResourcesAfter = builder.tables.getValue(61).size,
+            descriptorsAfter = builder.descriptors.size,
+            mappingsAfter = builder.mappings.size,
         )
     }
 

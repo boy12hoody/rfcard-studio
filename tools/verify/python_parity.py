@@ -19,9 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-# The app's build: every combo the donors have, LTE CA and EN-DC alike (RfCardGenerator targets = null).
+# The app's build: every combo the donors have, LTE CA, EN-DC and NR-CA alike (RfCardGenerator targets = null).
 TARGETS = ["all"]
-FLAGS = ["--ul-ca", "--lower-mimo", "--endc"]
+FLAGS = ["--ul-ca", "--lower-mimo", "--endc", "--nrca"]
 
 
 def card_file(rf, card):

@@ -11,7 +11,7 @@ import java.util.concurrent.Future
 /**
  * Checks the generator on a whole firmware's RF cards: each card in turn as the phone's own, every other card as a
  * donor alone, and all accepted donors merged in the order [RfCardDonor] ranks them, with the view's defaults (every
- * combo the donors have, UL CA, Lower MIMO, EN-DC of every band) and no RFFE scan. Run by tools/verify-cards.sh, or by hand:
+ * combo the donors have, UL CA, Lower MIMO, EN-DC and NR-CA of every band) and no RFFE scan. Run by tools/verify-cards.sh, or by hand:
  *
  *     RFCARD_VERIFY=<folder with rf_config_XXXX_0_0.mbn> ./gradlew :app:testDebugUnitTest --tests '*CardSetVerifyTest*'
  *
@@ -19,9 +19,10 @@ import java.util.concurrent.Future
  * app/build/cardset-verify). Skipped when RFCARD_VERIFY is not set.
  *
  * A build fails the check when it throws, when it is rejected for any reason but "nothing to build" (the donor has
- * nothing the base can take), when a donor's EN-DC step was left out for any reason but a card without an EN-DC table
- * ([assertNoFailedEndc]), when a row gives two bands one receiver ([receiverClashes]), or when the merged build is
- * rejected or holds fewer LTE or EN-DC combos than the best single donor's. Every build goes to report.tsv with its EFS SHA-256, so tools/verify/python_parity.py can rebuild a sample
+ * nothing the base can take), when a donor's EN-DC or NR-CA step was left out for any reason but a card without such
+ * a table ([assertNoFailedEndc], [assertNoFailedNrca]), when a row breaks the receiver rules ([receiverClashes]), when
+ * an NR-CA record of the build finds no row that serves it ([nrcaProblem]), or when the merged build is rejected or
+ * holds fewer LTE, EN-DC or NR-CA combos than the best single donor's. Every build goes to report.tsv with its EFS SHA-256, so tools/verify/python_parity.py can rebuild a sample
  * with res_twca_routes.py and compare.
  *
  * SM8650 firmware has no rf_config files: its cards are `modem_pr/so/<hwid>_<x>_<y>.mbn` ELF objects ([RfCardLegacy]).
@@ -50,7 +51,7 @@ class CardSetVerifyTest {
             return listOf(
                 base, donor, status, if (rank > 0) rank.toString() else "",
                 s?.lteBefore ?: "", s?.lteAfter ?: "", s?.endc?.endcBefore ?: "", s?.endc?.endcAfter ?: "",
-                sha, note.replace('\t', ' ').replace('\n', ' '),
+                s?.nrca?.nrcaBefore ?: "", s?.nrca?.nrcaAfter ?: "", sha, note.replace('\t', ' ').replace('\n', ' '),
             ).joinToString("\t")
         }
     }
@@ -66,16 +67,28 @@ class CardSetVerifyTest {
         result.summary?.endc?.skippedDonors.orEmpty()
             .filterValues { it != RfCardEndc.NO_ENDC && it != RfCardEndc.NO_DONOR_ENDC }
             .takeIf { it.isNotEmpty() }?.let { "EN-DC step failed: $it" }
+            ?: result.summary?.nrca?.skippedDonors.orEmpty()
+                .filterValues { it != RfCardNrca.NO_NRCA && it != RfCardNrca.NO_DONOR_NRCA }
+                .takeIf { it.isNotEmpty() }?.let { "NR-CA step failed: $it" }
 
-    /** The rows of an accepted build that give two bands one receiver, as a failure note ([receiverClashes]). */
+    /** The rows of an accepted build that break the receiver rules, as a failure note ([receiverClashes]). */
     private fun receiverProblem(baseRaw: ByteArray, result: RfCardGenerator.Result): String? =
-        receiverClashes(baseRaw, result.raw!!).takeIf { it.isNotEmpty() }
-            ?.let { "${it.size} rows give two bands one receiver: ${it.take(3).joinToString("; ")}" }
+        // A stock card's own quirks (a contiguous class D component without a 5.66 on SM8975) do not count; rows move
+        // when others are inserted, so they are told apart by table and content, not by row index.
+        receiverClashes(baseRaw, result.raw!!).let { built ->
+            fun key(line: String) = line.substringBefore('/') + line.substringAfter(':')
+            val stock = receiverClashes(baseRaw, baseRaw).map(::key).toSet()
+            built.filter { key(it) !in stock }
+        }
+            .takeIf { it.isNotEmpty() }
+            ?.let { "${it.size} rows break the receiver rules: ${it.take(3).joinToString("; ")}" }
+            ?: nrcaProblem(baseRaw, result.raw!!)
 
     private fun generate(base: ByteArray, donors: List<Pair<String, ByteArray>>): RfCardGenerator.Result =
         RfCardGenerator.generate(
             base, donors, null,
             RfCardGenerator.DEFAULT_UL_CA, RfCardGenerator.DEFAULT_LOWER_MIMO, RfCardGenerator.DEFAULT_ENDC,
+            nrca = RfCardGenerator.DEFAULT_NRCA,
         )
 
     @Test
@@ -147,6 +160,7 @@ class CardSetVerifyTest {
                                 receiverProblem(baseRaws.getValue(base), result) != null -> receiverProblem(baseRaws.getValue(base), result)!!
                                 s!!.lteAfter < best.lteAfter -> "merged LTE ${s.lteAfter} < best single ${best.lteAfter}"
                                 (s.endc?.endcAfter ?: 0) < (best.endc?.endcAfter ?: 0) -> "merged EN-DC ${s.endc?.endcAfter} < best single ${best.endc?.endcAfter}"
+                                (s.nrca?.nrcaAfter ?: 0) < (best.nrca?.nrcaAfter ?: 0) -> "merged NR-CA ${s.nrca?.nrcaAfter} < best single ${best.nrca?.nrcaAfter}"
                                 else -> ""
                             }
                             row(base, RfCardDonor.MERGED, if (note.isEmpty()) "accepted" else "FAIL", result,
@@ -162,7 +176,7 @@ class CardSetVerifyTest {
             val seconds = (System.nanoTime() - started) / 1e9
 
             File(out, "report.tsv").writeText(
-                (listOf("base\tdonor\tstatus\trank\tlte_before\tlte_after\tendc_before\tendc_after\tefs_sha256\tnote") + rows.map { it.tsv() })
+                (listOf("base\tdonor\tstatus\trank\tlte_before\tlte_after\tendc_before\tendc_after\tnrca_before\tnrca_after\tefs_sha256\tnote") + rows.map { it.tsv() })
                     .joinToString("\n") + "\n",
             )
             val lines = bases.map { base ->
@@ -171,7 +185,8 @@ class CardSetVerifyTest {
                 val top = mine.firstOrNull { it.donor == RfCardDonor.MERGED && it.status == "accepted" } ?: mine.firstOrNull { it.rank == 1 }
                 val s = top?.result?.summary
                 val after = if (s == null) "nothing to add" else
-                    "LTE ${s.lteBefore}→${s.lteAfter}  EN-DC ${s.endc?.endcBefore}→${s.endc?.endcAfter}" + if (top.donor == RfCardDonor.MERGED) "" else " (one donor)"
+                    "LTE ${s.lteBefore}→${s.lteAfter}  EN-DC ${s.endc?.endcBefore}→${s.endc?.endcAfter}  NR-CA ${s.nrca?.nrcaBefore}→${s.nrca?.nrcaAfter}" +
+                        if (top.donor == RfCardDonor.MERGED) "" else " (one donor)"
                 "%-6s donors %2d/%2d  best %-6s %s  failures %d".format(
                     base, accepted.size, cards.size - 1, mine.firstOrNull { it.rank == 1 }?.donor ?: "-", after, mine.count { it.status == "FAIL" },
                 )

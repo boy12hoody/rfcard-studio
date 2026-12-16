@@ -79,6 +79,7 @@ internal fun CardFace(
             }
             Meter(stringResource(R.string.lte_ca), shown.lte, stock.lte)
             Meter(stringResource(R.string.en_dc), shown.endc, stock.endc)
+            Meter(stringResource(R.string.nr_ca), shown.nrca, stock.nrca)
         }
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 20.dp), contentPadding = PaddingValues(horizontal = 20.dp),
@@ -91,7 +92,7 @@ internal fun CardFace(
 
 /**
  * One count on its own scale: the full bar is the larger of [shown] and [stock], grey the original combos, copper the
- * added ones. Full means what the card shows; LTE CA and EN-DC are not drawn against each other.
+ * added ones. Full means what the card shows; LTE CA, EN-DC and NR-CA are not drawn against each other.
  */
 @Composable
 private fun Meter(label: String, shown: Int, stock: Int) {

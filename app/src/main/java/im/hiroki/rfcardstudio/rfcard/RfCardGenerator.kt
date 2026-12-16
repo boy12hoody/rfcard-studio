@@ -70,6 +70,13 @@ object RfCardGenerator {
     const val DEFAULT_ENDC: Boolean = true
 
     /**
+     * What the RF card view starts «NR-CA (SA)» at: on. Every NR-CA combo the donor has and the base lacks, n78
+     * intra-band (n78C, n78A + n78A) and the other bands with it, translated and checked as [RfCardNrca] does (with
+     * targets given, only the Taiwan NR bands, [RfCardEndc.DEFAULT_NR_BANDS]). [generate] adds none unless asked.
+     */
+    const val DEFAULT_NRCA: Boolean = true
+
+    /**
      * Every combo key of [raw]'s LTE CA records that has a route table (one to five components), in record order
      * (res_twca_routes.py combo_keys): what `targets = null` ([generate]) looks for in each donor.
      */
@@ -152,6 +159,8 @@ object RfCardGenerator {
         val loweredRecords: Int = 0,
         /** The EN-DC step's report (summary "endc"), when it ran. */
         val endc: RfCardEndc.Summary? = null,
+        /** The NR-CA step's report (summary "nrca"), when it ran. */
+        val nrca: RfCardNrca.Summary? = null,
         /** Donor → LTE records it added, in the order the donors were given (summary "added_by_donor"). */
         val addedByDonor: Map<String, Int> = emptyMap(),
     ) {
@@ -281,7 +290,8 @@ object RfCardGenerator {
         ulCa: Boolean = DEFAULT_UL_CA,
         lowerMimo: Boolean = false,
         endc: Boolean = false,
-    ): Result = generate(baseMbn, listOf("" to donorMbn), targets, ulCa, lowerMimo, endc)
+        nrca: Boolean = false,
+    ): Result = generate(baseMbn, listOf("" to donorMbn), targets, ulCa, lowerMimo, endc, nrca = nrca)
 
     /** [generate] from several [donors] (card id → MBN), the first one first: the later ones only add what is missing. */
     fun generate(
@@ -292,6 +302,7 @@ object RfCardGenerator {
         lowerMimo: Boolean = false,
         endc: Boolean = false,
         cache: DonorCache? = null,
+        nrca: Boolean = false,
     ): Result {
         require(donors.isNotEmpty()) { "no donor card" }
         val base: CardRes
@@ -603,6 +614,39 @@ object RfCardGenerator {
             }
         }
 
+        // res_twca_routes.py --nrca: the NR-CA (SA) combos go on top ([RfCardNrca]).
+        var nrcaSummary: RfCardNrca.Summary? = null
+        if (nrca) {
+            val endcAfter = RfCardEndc.endcCount(outRaw)
+            val reports = ArrayList<Pair<String, RfCardNrca.Summary>>()
+            val skipped = LinkedHashMap<String, String>()
+            for (donor in donorCards) {
+                // A donor whose NR-CA step fails leaves only its NR-CA combos out: outRaw stays as it was before it.
+                val built = try {
+                    RfCardNrca.add(
+                        outRaw, base.raw, donor.raw, cardCmn(base), if (wanted == null) null else RfCardEndc.DEFAULT_NR_BANDS, ulCa,
+                        cache?.endc, donor.card,
+                    )
+                } catch (error: IllegalArgumentException) {
+                    skipped[donor.card] = error.message.orEmpty()
+                    continue
+                } catch (error: IllegalStateException) {
+                    skipped[donor.card] = error.message.orEmpty()
+                    continue
+                }
+                outRaw = built.first
+                reports.add(donor.card to built.second)
+            }
+            nrcaSummary = RfCardNrca.mergeSummaries(reports, skipped, RfCardNrca.nrcaCount(base.raw))
+            check(rrcRecords(outRaw) == records) { "NR-CA step changed the LTE records" }
+            check(RfCardEndc.endcCount(outRaw) == endcAfter) { "NR-CA step changed the EN-DC records" }
+            outDat = RfCardMbn.buildDat(outRaw, base.dat[1].toInt() and 0xFF)
+            val outSegment = RfCardMbn.rebuildSegment(base.parsed, mapOf(baseResPath to outDat))
+            check(RfCardMbn.parseSegment(outSegment).items.first { it.path == baseResPath }.data!!.contentEquals(outDat)) {
+                "MCFG segment validation failed after NR-CA"
+            }
+        }
+
         val targetSummary = LinkedHashMap<String, MutableList<SubVariant>>()
         for ((m, plan) in planned.withIndex()) {
             val match = plan.match
@@ -634,6 +678,7 @@ object RfCardGenerator {
             resourcesAfter = resources.size,
             loweredRecords = planned.filter { it.loweredBands.isNotEmpty() }.map { it.record }.distinct().size,
             endc = endcSummary,
+            nrca = nrcaSummary,
             addedByDonor = donorCards.associateTo(LinkedHashMap()) { donor ->
                 donor.card to planned.filter { it.donor === donor }.map { it.record }.distinct().size
             },

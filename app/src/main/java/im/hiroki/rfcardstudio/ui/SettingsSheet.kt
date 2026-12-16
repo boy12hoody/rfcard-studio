@@ -40,6 +40,7 @@ import im.hiroki.rfcardstudio.BuildConfig
 import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardEndc
+import im.hiroki.rfcardstudio.rfcard.RfCardNrca
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** Everything that is not the next step: where combos come from, what to look for, going back, and about. */
@@ -97,20 +98,26 @@ private fun Sources(choice: RfCardDonor.Choice, picked: RfCardDonor.Candidate, i
         val lines = summary.addedByDonor.keys.mapNotNull { card ->
             val lte = summary.addedByDonor[card] ?: 0
             val endc = summary.endc?.addedByDonor?.get(card) ?: 0
-            if (lte + endc > 0) stringResource(R.string.source_gave, card, lte, endc) else null
+            val nrca = summary.nrca?.addedByDonor?.get(card) ?: 0
+            if (lte + endc + nrca > 0) stringResource(R.string.source_gave, card, lte, endc, nrca) else null
         }
         Quiet(lines.joinToString("\n"))
     } else picked.rffe?.let { Quiet(stringResource(R.string.source_match, it.exactDeviceMatches, it.scanDevices)) }
     // A donor without EN-DC of its own is not worth a line; the base card without any, or a donor whose EN-DC step
     // failed its checks, is.
     val skipped = summary.endc?.skippedDonors.orEmpty()
+    val nrcaSkipped = summary.nrca?.skippedDonors.orEmpty()
     val endcLines = buildList {
         if (RfCardEndc.NO_ENDC in skipped.values) add(stringResource(R.string.endc_none))
         skipped.filterValues { it != RfCardEndc.NO_ENDC && it != RfCardEndc.NO_DONOR_ENDC }.keys
             .forEach { add(stringResource(R.string.endc_skipped, it)) }
+        if (RfCardNrca.NO_NRCA in nrcaSkipped.values) add(stringResource(R.string.nrca_none))
+        nrcaSkipped.filterValues { it != RfCardNrca.NO_NRCA && it != RfCardNrca.NO_DONOR_NRCA }.keys
+            .forEach { add(stringResource(R.string.nrca_skipped, it)) }
     }
     if (endcLines.isNotEmpty()) Quiet(endcLines.joinToString("\n"))
-    val left = picked.result.rejectedRecords.map { it.reason } + summary.endc?.dropped.orEmpty().map { it.reason }
+    val left = picked.result.rejectedRecords.map { it.reason } + summary.endc?.dropped.orEmpty().map { it.reason } +
+        summary.nrca?.dropped.orEmpty().map { it.reason }
     if (left.isNotEmpty()) {
         Text(stringResource(R.string.left_out), style = MaterialTheme.typography.titleSmall)
         Quiet(leftOutLines(left))
@@ -120,6 +127,7 @@ private fun Sources(choice: RfCardDonor.Choice, picked: RfCardDonor.Candidate, i
 @Composable
 private fun LookFor(options: Options, idle: Boolean, onChange: (Options) -> Unit) = Part(R.string.options) {
     SwitchRow(R.string.option_endc, R.string.option_endc_note, options.endc, idle) { onChange(options.copy(endc = it)) }
+    SwitchRow(R.string.option_nrca, R.string.option_nrca_note, options.nrca, idle) { onChange(options.copy(nrca = it)) }
     SwitchRow(R.string.option_ul_ca, R.string.option_ul_ca_note, options.ulCa, idle) { onChange(options.copy(ulCa = it)) }
     SwitchRow(R.string.option_lower_mimo, R.string.option_lower_mimo_note, options.lowerMimo, idle) { onChange(options.copy(lowerMimo = it)) }
     if (options != Options()) TextButton({ onChange(Options()) }, enabled = idle) { Text(stringResource(R.string.options_reset)) }

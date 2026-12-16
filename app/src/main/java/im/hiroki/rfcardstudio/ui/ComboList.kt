@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.Combo
 
-internal enum class Kind { LTE, ENDC }
+internal enum class Kind { LTE, ENDC, NRCA }
 
 /** A combo and whether the original card lacks it. */
 internal class Listed(val combo: Combo, val added: Boolean) {
@@ -51,7 +51,7 @@ internal fun ListHeader(kind: Kind, onKind: (Kind) -> Unit, count: Int, anyAdded
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Kind.entries.forEachIndexed { index, each ->
                 SegmentedButton(each == kind, { onKind(each) }, SegmentedButtonDefaults.itemShape(index, Kind.entries.size, MaterialTheme.shapes.large), Modifier.height(48.dp), icon = {}) {
-                    Text(stringResource(if (each == Kind.LTE) R.string.lte_ca else R.string.en_dc))
+                    Text(stringResource(when (each) { Kind.LTE -> R.string.lte_ca; Kind.ENDC -> R.string.en_dc; Kind.NRCA -> R.string.nr_ca }))
                 }
             }
         }

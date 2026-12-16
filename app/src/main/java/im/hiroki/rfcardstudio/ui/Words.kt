@@ -47,7 +47,7 @@ internal fun leftOutText(kind: LeftOut): Int = when (kind) {
     LeftOut.SHARED -> R.string.left_shared
     LeftOut.PATH_SET -> R.string.left_path_set
     LeftOut.NO_ROUTE -> R.string.left_no_route
-    LeftOut.CONTIGUOUS_NR -> R.string.left_contiguous_nr
+    LeftOut.NOT_BUILT -> R.string.left_not_built
     LeftOut.THERE_ALREADY -> R.string.left_there_already
     LeftOut.OTHER -> R.string.left_other
 }

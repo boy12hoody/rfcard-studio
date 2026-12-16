@@ -121,7 +121,13 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
     val preview = state.preview?.takeIf { !it.same }
     val place = phone.inPlace
     val shown = preview?.contents ?: (place as? InPlace.Modified)?.contents ?: phone.stock
-    val all = remember(shown, kind) { if (kind == Kind.LTE) listed(shown.lte, phone.stock.lte) else listed(shown.endc, phone.stock.endc) }
+    val all = remember(shown, kind) {
+        when (kind) {
+            Kind.LTE -> listed(shown.lte, phone.stock.lte)
+            Kind.ENDC -> listed(shown.endc, phone.stock.endc)
+            Kind.NRCA -> listed(shown.nrca, phone.stock.nrca)
+        }
+    }
     val anyAdded = all.any { it.added }
     val listed = remember(all, onlyAdded) { if (onlyAdded && anyAdded) all.filter { it.added } else all }
     // NR first: with EN-DC it is what one looks for, and the edge shows about seven.

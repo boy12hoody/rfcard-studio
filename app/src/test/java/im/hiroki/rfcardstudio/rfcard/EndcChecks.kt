@@ -13,3 +13,10 @@ internal fun assertNoFailedEndc(result: RfCardGenerator.Result) {
         .filterValues { it != RfCardEndc.NO_ENDC && it != RfCardEndc.NO_DONOR_ENDC }
     assertTrue("EN-DC step failed: $failed", failed.isEmpty())
 }
+
+/** As [assertNoFailedEndc], for the NR-CA step: only a card without an NR-CA table may leave a donor out. */
+internal fun assertNoFailedNrca(result: RfCardGenerator.Result) {
+    val failed = result.summary?.nrca?.skippedDonors.orEmpty()
+        .filterValues { it != RfCardNrca.NO_NRCA && it != RfCardNrca.NO_DONOR_NRCA }
+    assertTrue("NR-CA step failed: $failed", failed.isEmpty())
+}

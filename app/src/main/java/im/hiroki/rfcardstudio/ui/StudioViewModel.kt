@@ -58,6 +58,7 @@ data class Options(
     val ulCa: Boolean = RfCardGenerator.DEFAULT_UL_CA,
     val lowerMimo: Boolean = RfCardGenerator.DEFAULT_LOWER_MIMO,
     val endc: Boolean = RfCardGenerator.DEFAULT_ENDC,
+    val nrca: Boolean = RfCardGenerator.DEFAULT_NRCA,
 )
 
 sealed interface Notice {
@@ -273,7 +274,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             val files = RfCardPhone.read(paths.values)
             val cards = paths.mapValues { files.getValue(it.value) }
             val base = cards[phone.card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, phone.card)
-            val choice = RfCardDonor.choose(phone.card, base, cards, null, phone.scan, null, options.ulCa, options.lowerMimo, options.endc)
+            val choice = RfCardDonor.choose(phone.card, base, cards, null, phone.scan, null, options.ulCa, options.lowerMimo, options.endc, options.nrca)
             val preview = (choice.merged ?: choice.best)?.let { preview(it, phone) }
             current.update { it.copy(choice = choice, preview = preview) }
         }

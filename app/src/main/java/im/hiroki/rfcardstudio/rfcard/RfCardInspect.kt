@@ -3,8 +3,8 @@ package im.hiroki.rfcardstudio.rfcard
 /** What is in the modem's file system for a card, told by comparing it with the card's own files. */
 object RfCardInspect {
 
-    /** How many LTE CA and EN-DC combos a res holds. */
-    data class Counts(val lte: Int, val endc: Int)
+    /** How many LTE CA, EN-DC and NR-CA (SA) combos a res holds. */
+    data class Counts(val lte: Int, val endc: Int, val nrca: Int = 0)
 
     /** One component of a combo: "41C" is LTE band 41 with two carriers, "n78A" NR band 78 with one. */
     data class Carrier(val nr: Boolean, val band: Int, val bandClass: Char) {
@@ -18,8 +18,8 @@ object RfCardInspect {
     data class Combo(val name: String, val carriers: List<Carrier>, val variants: Int)
 
     /** What a res holds. */
-    class Contents(val lte: List<Combo>, val endc: List<Combo>) {
-        val counts: Counts get() = Counts(lte.sumOf { it.variants }, endc.sumOf { it.variants })
+    class Contents(val lte: List<Combo>, val endc: List<Combo>, val nrca: List<Combo> = emptyList()) {
+        val counts: Counts get() = Counts(lte.sumOf { it.variants }, endc.sumOf { it.variants }, nrca.sumOf { it.variants })
     }
 
     private val CARRIER = Regex("""(n?)(\d+)([A-Z])""")
@@ -35,7 +35,10 @@ object RfCardInspect {
     /** The combos of a res in the EFS layout. Throws on anything else. */
     fun contents(efsRes: ByteArray): Contents {
         val raw = raw(efsRes)
-        return Contents(grouped(rrcRecords(raw).map { simpleLte(lteExpression(it.bytes)) }), grouped(RfCardEndc.recordNames(raw)))
+        return Contents(
+            grouped(rrcRecords(raw).map { simpleLte(lteExpression(it.bytes)) }), grouped(RfCardEndc.recordNames(raw)),
+            grouped(RfCardNrca.recordNames(raw).filter { name -> '_' !in name }),
+        )
     }
 
     sealed interface InPlace {
@@ -78,10 +81,10 @@ object RfCardInspect {
 enum class LeftOut(private val pattern: Regex) {
     NO_PATH(Regex("""^(B|n)\d+ sig_path \d+ has no base counterpart$""")),
     NEVER_PAIRED(Regex("""^(.*: )?\d+ (mid/high-band )?sig_path pairs the base card never routes together$""")),
-    SHARED(Regex("""^every choice repeats a sig_path(,| or) an LNA input( or a receiver)? between two bands$|repeat a sig_path$|hold one receiver$|share a receive chain$|share an LNA input$|set an antenna switch two ways$""")),
+    SHARED(Regex("""^every choice repeats a sig_path(,| or) an LNA input( or a receiver)? between two bands$|repeat a sig_path$|hold one receiver$|share a receive chain$|share an LNA input$|set an antenna switch two ways$|share a PLL but not its receivers$|contiguous carriers share receivers$""")),
     PATH_SET(Regex("""are not a set the base card uses$|resource has \d+ receive paths for \d+ layers$""")),
-    NO_ROUTE(Regex("""^(no_match|multiple|ul_ca_unclear|unsupported_mimo|unsupported_class) |^(no|\d+) donor rows match$""")),
-    CONTIGUOUS_NR(Regex("""^NR contiguous carriers""")),
+    NO_ROUTE(Regex("""^(no_match|multiple|ul_ca_unclear|unsupported_mimo|unsupported_class) |^(no|\d+) donor rows match$|^no donor route row serves it$""")),
+    NOT_BUILT(Regex("""^NR DL class .* is not built$|^a band group has no DL|SUL RX/TX bitmap$|contiguous carriers have no resource list$|has no contiguous resource list$""")),
     THERE_ALREADY(Regex("""already (has it|there)$""")),
     OTHER(Regex("")),
     ;
