@@ -275,8 +275,17 @@ fun descriptorSignature(descriptor: ByteArray): RouteSignature {
     )
 }
 
-/** (DL class, DL antennas) → MIMO byte (res_twca_routes.py MIMO). */
-private val MIMO = mapOf((1 to 2) to 0x12, (1 to 3) to 0x22, (3 to 6) to 0x12, (3 to 8) to 0x22)
+/**
+ * (DL class, DL antennas) → MIMO byte (res_twca_routes.py MIMO). Class A, C, D and E: one, two, three or four
+ * contiguous carriers, every one at 2 or 4 layers (antenna enum "2", "2_2", "2_2_2", "2_2_2_2" and their "4" twins).
+ * The donors route class D and E on descriptors of 60 and 80 MHz, and every such record of the OnePlus 13's cards
+ * matches one row. Class B (two carriers apart in one band) is left out: the donors route it sometimes as class C,
+ * sometimes as two class A carriers, and often neither.
+ */
+private val MIMO = mapOf(
+    (1 to 2) to 0x12, (1 to 3) to 0x22, (3 to 6) to 0x12, (3 to 8) to 0x22,
+    (4 to 12) to 0x12, (4 to 15) to 0x22, (5 to 20) to 0x12, (5 to 24) to 0x22,
+)
 
 /** A combo component's class is outside res_target_summary.py CC (Python raises KeyError there). */
 class UnsupportedClassException(message: String) : IllegalArgumentException(message)
@@ -363,6 +372,28 @@ enum class MatchStatus(val label: String) {
 
     /** A UL CA record whose donor rows are not the clean one-per-UL-band set ([ulCaRows] returned null). */
     UL_CA_UNCLEAR("ul_ca_unclear"),
+
+    /**
+     * A record with several rows that differ only in byte 11 of their descriptors ([txVariantRows]), taken with all of
+     * them as the donor has them; one match per row.
+     */
+    TX_VARIANTS("tx_variants"),
+}
+
+/**
+ * The [hits] of one record when they differ only in byte 11 of their 12-byte descriptors, component by component
+ * (res_twca_routes.py tx_variant_rows), else null. The donor keeps such rows side by side (01 and 02 there; on the
+ * OnePlus 13's cards 8A, 7A, 48A and some B66 combos), and the record names none of them, so all of them go in.
+ */
+fun txVariantRows(number: Int, hits: List<Int>, route: RouteIndex): List<Int>? {
+    if (hits.size < 2) return null
+    fun key(row: Int): List<ByteKey>? = route.rows.getValue(number)[row].dropLast(1).map { id ->
+        val d = route.descriptors[route.mappings[id].first].bytes
+        if (d.size != 12) return null
+        ByteKey(d.copyOf().also { it[11] = 0 })
+    }
+    val first = key(hits[0]) ?: return null
+    return if (hits.all { key(it) == first }) hits else null
 }
 
 /** One donor RRC record of a target combo and its route match (res_twca_routes.py match_targets's dicts). */
@@ -376,7 +407,7 @@ class TargetMatch(
     val signature: List<RouteSignature>,
     val status: MatchStatus,
     val hits: List<Int>,
-    /** The matching row when [status] is [MatchStatus.UNIQUE], or this match's row when it is [MatchStatus.UL_CA]. */
+    /** The matching row when [status] is [MatchStatus.UNIQUE], or this match's row when it is [MatchStatus.UL_CA] or [MatchStatus.TX_VARIANTS]. */
     val donorRow: Int?,
 )
 
@@ -423,6 +454,7 @@ fun matchTargets(
     targets: Collection<String>,
     route: RouteIndex = routeIndex(raw),
     ulCa: Boolean = false,
+    txVariants: Boolean = false,
 ): List<TargetMatch> {
     val wanted = targets.toSet()
     val matches = mutableListOf<TargetMatch>()
@@ -456,6 +488,16 @@ fun matchTargets(
             } else {
                 ulHits.forEach { hit ->
                     matches.add(TargetMatch(target, record, recordIndex, expression, number, signature, MatchStatus.UL_CA, ulHits, hit))
+                }
+                continue
+            }
+        }
+        // res_twca_routes.py, --targets all: rows that differ only in byte 11 go in together.
+        if (txVariants && status == MatchStatus.MULTIPLE) {
+            val rows = txVariantRows(number, hits, route)
+            if (rows != null) {
+                rows.forEach { hit ->
+                    matches.add(TargetMatch(target, record, recordIndex, expression, number, signature, MatchStatus.TX_VARIANTS, rows, hit))
                 }
                 continue
             }

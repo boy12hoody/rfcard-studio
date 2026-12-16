@@ -206,13 +206,15 @@ class RfCardGeneratorTest {
     @Test
     fun anAmbiguousUnmatchedOrUnroutableRouteIsLeftOut() {
         // res_twca_routes.py on card 0550 (run 2026-12-15): 48A record 434 multiple [39, 40]; 40D record 613
-        // unsupported_mimo; 13A-2A record 1032 no_match, 1033 and 1034 unique but B13/B2 paths 0542 does not have.
+        // unsupported_mimo until class D was read (2026-12-16), now matched: 0542 has it already; 13A-2A record
+        // 1032 no_match, 1033 and 1034 unique but B13/B2 paths 0542 does not have.
         val result = build(RfCardGenerator.ORIGINAL_TARGETS + listOf("48A", "40D", "13A-2A"), ulCa = false)
         assertTrue(result.accepted)
         val rejected = result.rejectedRecords.associateBy { it.recordIndex }
         assertEquals(MatchStatus.MULTIPLE, rejected.getValue(434).status)
         assertEquals(listOf(39, 40), rejected.getValue(434).hits)
-        assertEquals(MatchStatus.UNSUPPORTED_MIMO, rejected.getValue(613).status)
+        assertEquals(null, rejected.getValue(613).status)
+        assertEquals("the base card already has it", rejected.getValue(613).reason)
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(1032).status)
         assertEquals("B13 sig_path 22 has no base counterpart", rejected.getValue(1033).reason)
         assertEquals("B2 sig_path 46 has no base counterpart", rejected.getValue(1034).reason)

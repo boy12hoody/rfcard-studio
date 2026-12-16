@@ -74,7 +74,11 @@ UL twice on one band and are not taken). The stock China card 0542 has no UL CA 
 first UL CA routes in it.
 
 **Which combos.** Every LTE CA combo of the donor cards with one to five components, and every EN-DC combo, whatever
-the bands and wherever they are used: there is no list to edit. What goes in is decided by the phone card's paths, as
+the bands and wherever they are used: there is no list to edit. Class A, C, D and E components are read (one to four
+contiguous carriers; the donors route class D and E on 60 and 80 MHz descriptors). Class B, two carriers apart in one
+band, is left out: the donors route it sometimes as class C, sometimes as two class A carriers, and often neither.
+Where a combo matches several of the donor's rows that differ only in byte 11 of their descriptors (01 and 02), all of
+them go in, as the donor has them. What goes in is decided by the phone card's paths, as
 above, not by a list. The Python tool does the same with `--targets all`. Up to 1.1.3 the app looked for twelve
 combos only, and EN-DC of the Taiwan bands (LTE 1/3/7/8/28/38/41, NR 1/3/28/78): the six Taiwan combos the override
 was first built with (`8A-7A-7A-3A-3A`, `7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`, `7A-3C-1A`, `8A-3C-1A`) and six
@@ -107,7 +111,7 @@ With every switch on, on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
 | Donor | LTE CA | EN-DC |
 |---|---|---|
 | 0850 alone | 578 | 274 |
-| All (36 of the 42 other cards, 0850 first) | 765 | 500 |
+| All (36 of the 42 other cards, 0850 first) | 797 | 500 |
 | All, twelve combos and Taiwan EN-DC (up to 1.1.3, runs on the phone) | 186 | 238 |
 
 Python builds the same files from the same donors in the same order; a test checks the merged one.

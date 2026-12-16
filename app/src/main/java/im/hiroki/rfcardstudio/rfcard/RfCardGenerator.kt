@@ -207,9 +207,9 @@ object RfCardGenerator {
      * One donor card as read, with its translator to the base card. Nothing in it depends on the other donors, so a
      * [DonorCache] can keep it for the next build of the same base.
      */
-    private class Donor(val card: String, val raw: ByteArray, ulCa: Boolean, targets: List<String>, base: BaseTables) {
+    private class Donor(val card: String, val raw: ByteArray, ulCa: Boolean, targets: List<String>, base: BaseTables, every: Boolean) {
         val index: RouteIndex = routeIndex(raw)
-        val matches: List<TargetMatch> = matchTargets(raw, targets, index, ulCa)
+        val matches: List<TargetMatch> = matchTargets(raw, targets, index, ulCa, txVariants = every)
         val resources: List<List<Int>> = lteResources(raw)
         val records: List<ByteKey> = rrcRecords(raw)
         val translator = ResourceTranslator(
@@ -271,7 +271,8 @@ object RfCardGenerator {
      * the port itself went wrong.
      *
      * [targets] null takes every combo the donors have ([comboKeys], res_twca_routes.py `--targets all`), and the
-     * EN-DC step then every band too instead of the Taiwan ones: whatever the phone card's paths can carry goes in.
+     * EN-DC step then every band too instead of the Taiwan ones: whatever the phone card's paths can carry goes in. A
+     * record whose rows differ only in byte 11 then goes in with all of them ([MatchStatus.TX_VARIANTS]).
      */
     fun generate(
         baseMbn: ByteArray,
@@ -310,8 +311,8 @@ object RfCardGenerator {
             val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
             targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
             donorCards = donorRaws.map { (card, raw) ->
-                if (cache == null || card.isEmpty()) Donor(card, raw, ulCa, targets, shared)
-                else cache.donors.getOrPut(card to wanted) { Donor(card, raw, ulCa, targets, shared) } as Donor
+                if (cache == null || card.isEmpty()) Donor(card, raw, ulCa, targets, shared, wanted == null)
+                else cache.donors.getOrPut(card to wanted) { Donor(card, raw, ulCa, targets, shared, wanted == null) } as Donor
             }
         } catch (error: IllegalArgumentException) {
             return rejected(wanted.orEmpty(), listOf("card could not be read: ${error.message}"))
@@ -664,7 +665,7 @@ object RfCardGenerator {
                 drop(match.record, match.expression, null, "the base card has no UL QAM index for its UL class")
                 continue
             }
-            if (match.status != MatchStatus.UNIQUE && match.status != MatchStatus.UL_CA) {
+            if (match.status != MatchStatus.UNIQUE && match.status != MatchStatus.UL_CA && match.status != MatchStatus.TX_VARIANTS) {
                 drop(donorRecord, match.expression, match.status, "${match.status.label} ${match.hits.pyList()}")
                 continue
             }

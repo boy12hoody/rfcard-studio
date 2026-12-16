@@ -20,7 +20,7 @@ import java.util.Base64
 class RfCardDonorTest {
 
     private companion object {
-        const val EVERY_COMBO_SHA256 = "b1196846d6edd3ef63e1017ae1fcee815ee63fe15a62aae6b4e55db52bf1d742"
+        const val EVERY_COMBO_SHA256 = "47413047c64309842f52eecad411076892364a0ebb906708652d26dccd0cbedd"
     }
 
     private fun fixtures(): Path {
@@ -109,8 +109,9 @@ class RfCardDonorTest {
     @Test
     fun theAppTakesEveryComboTheOtherCardsHave() {
         // What the app builds (targets null): every LTE CA combo of the other 42 cards, and EN-DC of every band, that
-        // 0542's paths can carry, with UL CA and lowered MIMO. res_twca_routes.py --targets all --ul-ca --lower-mimo
-        // --endc with the same donors in the same order gives the same file (2026-12-16).
+        // 0542's paths can carry, with UL CA and lowered MIMO, class D and E, and rows that differ only in byte 11.
+        // res_twca_routes.py --targets all --ul-ca --lower-mimo --endc with the same donors in the same order gives
+        // the same file (2026-12-16).
         val root = fixtures()
         val folder = root.resolve("mbn-all")
         val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
@@ -121,7 +122,7 @@ class RfCardDonorTest {
         val merged = choice.merged!!.result
         val summary = merged.summary!!
         assertEquals("0850", choice.best!!.card)
-        assertEquals(132 to 765, summary.lteBefore to summary.lteAfter)
+        assertEquals(132 to 797, summary.lteBefore to summary.lteAfter)
         assertEquals(64 to 500, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
         assertEquals(emptyList<String>(), merged.missingTargets)
         assertEquals(EVERY_COMBO_SHA256, sha256Hex(merged.efsRes!!))
