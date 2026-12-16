@@ -8,6 +8,9 @@ import im.hiroki.rfcardstudio.modem.ModemRestart
 import im.hiroki.rfcardstudio.modem.PartitionBackups
 import im.hiroki.rfcardstudio.modem.StudioError
 import im.hiroki.rfcardstudio.modem.RootShell
+import im.hiroki.rfcardstudio.nvbk.NvbkModule
+import im.hiroki.rfcardstudio.nvbk.OemNvbk
+import im.hiroki.rfcardstudio.nvbk.SubbandCal
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect
@@ -16,6 +19,8 @@ import im.hiroki.rfcardstudio.rfcard.RfCardMbn
 import im.hiroki.rfcardstudio.rfcard.RfCardOverride
 import im.hiroki.rfcardstudio.rfcard.RfCardPhone
 import im.hiroki.rfcardstudio.rfcard.RfCardRffe
+import im.hiroki.rfcardstudio.rfcard.RfCardSubband
+import im.hiroki.rfcardstudio.rfcard.RfCardZlib
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +34,27 @@ import org.json.JSONObject
 import java.io.File
 
 /** What is being done now; one thing at a time. */
-enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING, SAVING }
+enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING, SAVING, PREPARING }
+
+/**
+ * The B28 / n28 sub-bands ([RfCardSubband]): twin paths that need calibration the modem restores from patched NV
+ * backups ([NvbkModule]). [unsupported] says why this phone cannot have them; else [module] is where the calibration
+ * stands, and the pair may carry the sub-bands only while it is ACTIVE.
+ */
+class Subband(
+    val unsupported: String?,
+    val module: NvbkModule.Status?,
+    /** The card the sub-bands come from. */
+    val donor: String?,
+    val twins: Map<Int, Int>?,
+    /** The pair in place carries the sub-bands. */
+    val inPlace: Boolean,
+) {
+    val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
+}
+
+/** What the sub-bands are built from: the donor card's cmn split and RES. */
+internal class SubbandSource(val card: String, val donor: String, val cmn: RfCardSubband.Cmn, val donorResRaw: ByteArray)
 
 /** The phone's card and what the modem's file system holds for it. */
 class Phone(
@@ -41,8 +66,12 @@ class Phone(
     val inPlace: RfCardInspect.InPlace,
     /** The res in place, to tell whether a build is what the phone has already. */
     val res: ByteArray?,
+    /** The cmn in place. */
+    val cmn: ByteArray?,
     /** Whether the kernel restarts the modem alone; else the phone has to be restarted. */
     val restartsModem: Boolean,
+    /** Null where the phone has no OPLUS NV backups. */
+    val subband: Subband? = null,
 )
 
 /** A build picked to look at, not written yet. */
@@ -51,6 +80,10 @@ class Preview(
     val contents: RfCardInspect.Contents,
     /** It is what the phone has already. */
     val same: Boolean,
+    /** The pair to write: the build's res, and the stock cmn; with the sub-bands, both carry them. */
+    val res: ByteArray,
+    val cmn: ByteArray,
+    val subBands: Boolean,
 )
 
 /** What the build takes: every LTE CA combo of the phone's other cards that its paths can carry, always; these add to it. */
@@ -59,13 +92,15 @@ data class Options(
     val lowerMimo: Boolean = RfCardGenerator.DEFAULT_LOWER_MIMO,
     val endc: Boolean = RfCardGenerator.DEFAULT_ENDC,
     val nrca: Boolean = RfCardGenerator.DEFAULT_NRCA,
+    /** Add the B28 / n28 sub-bands; only while their calibration is in place. */
+    val subBands: Boolean = false,
 )
 
 sealed interface Notice {
     /** Done; [restarted] false: it takes effect once the phone restarts. [synced] false: flash not confirmed. */
     class Done(val what: What, val restarted: Boolean, val synced: Boolean) : Notice
     class Failed(val kind: StudioError.Kind?, val detail: String) : Notice
-    enum class What { MODIFIED, STOCK, REMOVED, RESTARTED }
+    enum class What { MODIFIED, STOCK, REMOVED, RESTARTED, SUBBAND_INSTALLED, SUBBAND_REMOVED }
 }
 
 /**
@@ -101,6 +136,8 @@ data class UiState(
     val restartDue: Boolean = false,
     /** Set instead of [phone] on an SM8650 phone. */
     val legacy: Legacy? = null,
+    /** The calibration module changed; it acts once the phone restarts. */
+    val rebootDue: Boolean = false,
 )
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -168,11 +205,54 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val stockRes = stock(RfCardPhone.resPath(card))
         val stockCmn = stock(RfCardPhone.cmnPath(card))
         val (res, cmn) = ModemHelper.open(app).use { it.read(RfCardPhone.resPath(card)) to it.read(RfCardPhone.cmnPath(card)) }
+        val subband = lookSubband(card, cards, cmn)
+        // A sub-band cmn is this app's only while its calibration is in place; else it reads as not ours, to be removed.
+        val knownCmn = if (subband?.inPlace == true && subband.active) cmn!! else stockCmn
         val phone = Phone(
             card, scan, stockRes, stockCmn, RfCardInspect.contents(stockRes),
-            RfCardInspect.inPlace(res, cmn, stockRes, stockCmn), res, ModemRestart.refusal() == null,
+            RfCardInspect.inPlace(res, cmn, stockRes, knownCmn), res, cmn, ModemRestart.refusal() == null, subband,
         )
-        current.update { it.copy(phone = phone) }
+        current.update { it.copy(phone = phone, options = if (subband?.active == true) it.options else it.options.copy(subBands = false)) }
+    }
+
+    /** Built once per card: reading and trying every card takes a few seconds. */
+    private var subbandSource: SubbandSource? = null
+    private var subbandTried: String? = null
+
+    /** The first other card whose B28 / n28 split this card can take ([RfCardSubband.cmn]); null when none. */
+    private fun subbandSource(card: String, cards: Map<String, String>): SubbandSource? {
+        if (subbandTried == card) return subbandSource
+        val files = RfCardPhone.read(cards.values)
+        fun dats(of: String) = RfCardMbn.rfcardDats(files.getValue(cards.getValue(of)))
+        fun raw(dat: RfCardMbn.Dat) = RfCardZlib.decompress(dat.efs, 5)
+        val base = dats(card).first { it.path == RfCardPhone.cmnPath(card) }
+        var found: SubbandSource? = null
+        for (donor in cards.keys.sorted()) {
+            if (donor == card) continue
+            val donorDats = runCatching { dats(donor) }.getOrNull() ?: continue
+            val donorCmn = donorDats.firstOrNull { it.name.endsWith("_cmn.dat") } ?: continue
+            val donorRes = donorDats.firstOrNull { it.name.endsWith("_res.dat") } ?: continue
+            if (RfCardSubband.donorSplit(raw(donorCmn)) == null) continue
+            val cmn = runCatching { RfCardSubband.cmn(raw(base), raw(donorCmn), base.mbn[1].toInt() and 0xFF) }.getOrNull() ?: continue
+            found = SubbandSource(card, donor, cmn, raw(donorRes))
+            break
+        }
+        subbandSource = found
+        subbandTried = card
+        return found
+    }
+
+    /** Null on a phone without OPLUS NV backups; else whether the sub-bands can be had and where they stand. */
+    private fun lookSubband(card: String, cards: Map<String, String>, cmn: ByteArray?): Subband? {
+        if (RootShell.run("[ -e /dev/block/bootdevice/by-name/oplusdycnvbk ]").code != 0) return null
+        NvbkModule.unsupported()?.let { return Subband(it, null, null, null, false) }
+        val source = subbandSource(card, cards)
+            ?: return Subband("no other card of this phone splits B28 and n28 in a way card $card can take", null, null, null, false)
+        val module = ModemHelper.open(app).use { helper ->
+            NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } }
+        }
+        val inPlace = cmn != null && cmn.contentEquals(source.cmn.efs)
+        return Subband(null, module, source.donor, source.cmn.twins, inPlace)
     }
 
     /** The scan names the card where it can; on SM8650 the helper may not reach the modem, so a failure only asks. */
@@ -258,8 +338,12 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun preview(candidate: RfCardDonor.Candidate, phone: Phone): Preview? {
-        val res = candidate.result.efsRes ?: return null
-        return Preview(candidate, RfCardInspect.contents(res), phone.inPlace is RfCardInspect.InPlace.Modified && phone.res?.contentEquals(res) == true)
+        val built = candidate.result.efsRes ?: return null
+        val source = subbandSource?.takeIf { current.value.options.subBands && phone.subband?.active == true && it.card == phone.card }
+        val res = source?.let { RfCardSubband.resEfs(built, it.donorResRaw, it.cmn) } ?: built
+        val cmn = source?.cmn?.efs ?: phone.stockCmn
+        val same = phone.inPlace is RfCardInspect.InPlace.Modified && phone.res?.contentEquals(res) == true && phone.cmn?.contentEquals(cmn) == true
+        return Preview(candidate, RfCardInspect.contents(res), same, res, cmn, source != null)
     }
 
     fun discard() = current.update { if (it.step != null) it else it.copy(choice = null, preview = null) }
@@ -281,18 +365,23 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun writeModified(backupFirst: Boolean) {
-        val res = current.value.preview?.candidate?.result?.efsRes ?: return
-        write(res, Notice.What.MODIFIED, backupFirst)
+        val preview = current.value.preview ?: return
+        write(preview.res, preview.cmn, preview.subBands, Notice.What.MODIFIED, backupFirst)
     }
 
     fun writeStock(backupFirst: Boolean) {
-        val res = current.value.phone?.stockRes ?: return
-        write(res, Notice.What.STOCK, backupFirst)
+        val phone = current.value.phone ?: return
+        write(phone.stockRes, phone.stockCmn, false, Notice.What.STOCK, backupFirst)
     }
 
-    private fun write(res: ByteArray, what: Notice.What, backupFirst: Boolean) {
+    private fun write(res: ByteArray, cmn: ByteArray, subBands: Boolean, what: Notice.What, backupFirst: Boolean) {
         val phone = current.value.phone ?: return
         run(if (backupFirst) Step.BACKING_UP else Step.WRITING) {
+            // Twin paths without calibration crash the modem as soon as it tunes them: look again right before.
+            if (subBands) {
+                look()
+                if (current.value.phone?.subband?.active != true) throw StudioError(StudioError.Kind.SUBBAND, "the calibration for the sub-band paths is not in place")
+            }
             if (backupFirst) {
                 val backup = backups.make()
                 current.update { it.copy(backup = backup) }
@@ -300,7 +389,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             val synced = ModemHelper.open(app).use { helper ->
                 try {
-                    override(helper).write(phone.card, res, phone.stockCmn)
+                    override(helper).write(phone.card, res, cmn)
                 } catch (failure: RfCardOverride.Failed) {
                     runCatching { helper.commit() }
                     throw StudioError(
@@ -342,6 +431,66 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         at(Step.CHECKING)
         look()
         current.update { it.copy(choice = null, preview = null, notice = Notice.Done(what, phone.restartsModem, synced)) }
+    }
+
+    /**
+     * Builds the sub-band twins' calibration from the phone's own NV backups and installs the module that serves it
+     * ([NvbkModule]); it acts once the phone restarts. Nothing is written to the modem here.
+     */
+    fun prepareSubbands() {
+        val phone = current.value.phone ?: return
+        run(Step.PREPARING) {
+            fun refuse(why: String): Nothing = throw StudioError(StudioError.Kind.SUBBAND, why)
+            NvbkModule.unsupported()?.let { refuse(it) }
+            val source = subbandSource(phone.card, RfCardPhone.list()) ?: refuse("no other card of this phone splits B28 and n28 in a way card ${phone.card} can take")
+            try {
+                val bases = NvbkModule.bases(app)
+                val rfid = bases.static?.let { static ->
+                    val candidates = OemNvbk.rfids(static).distinct().flatMap { SubbandCal.staticItems(static, bases.dynamic, it).keys }.distinct()
+                    val efs = ModemHelper.open(app).use { helper ->
+                        candidates.mapNotNull { item -> helper.read(NvbkModule.rfnvPath(item))?.let { item to it } }.toMap()
+                    }
+                    SubbandCal.staticRfid(static, bases.dynamic, efs)
+                        // With the module running, EFS holds the variant's files with the twins added.
+                        ?: SubbandCal.staticRfid(static, bases.dynamic, efs, source.cmn.twins)
+                        ?: refuse("the calibration in EFS is none of the static backup's variants ${OemNvbk.rfids(static).distinct()}")
+                }
+                val plan = SubbandCal.plan(bases.dynamic, bases.static, rfid, source.cmn.twins)
+                NvbkModule.install(app, NvbkModule.zip(app, bases, plan, source.donor, source.cmn.twins))
+            } catch (refused: IllegalArgumentException) {
+                refuse(refused.message.orEmpty())
+            } catch (refused: IllegalStateException) {
+                refuse(refused.message.orEmpty())
+            }
+            current.update { it.copy(rebootDue = true) }
+            look()
+            current.update { it.copy(notice = Notice.Done(Notice.What.SUBBAND_INSTALLED, false, true)) }
+        }
+    }
+
+    /** Marks the calibration module for removal, once the pair in place no longer carries the sub-bands. */
+    fun removeSubbands() {
+        val phone = current.value.phone ?: return
+        run(Step.REMOVING) {
+            look()
+            if (current.value.phone?.subband?.inPlace == true || phone.subband?.inPlace == true) {
+                throw StudioError(StudioError.Kind.SUBBAND, "write the pair without the sub-bands first: twin paths without calibration crash the modem")
+            }
+            try {
+                NvbkModule.uninstall()
+            } catch (refused: IllegalStateException) {
+                throw StudioError(StudioError.Kind.SUBBAND, refused.message.orEmpty(), refused)
+            }
+            current.update { it.copy(rebootDue = true) }
+            look()
+            current.update { it.copy(notice = Notice.Done(Notice.What.SUBBAND_REMOVED, false, true)) }
+        }
+    }
+
+    /** Restarts the phone, for the calibration module to act. */
+    fun rebootPhone() {
+        if (current.value.step != null) return
+        work.launch { NvbkModule.reboot() }
     }
 
     private fun override(helper: ModemHelper) = RfCardOverride(object : RfCardOverride.Files {

@@ -11,6 +11,8 @@ internal fun doneText(what: Notice.What): Int = when (what) {
     Notice.What.STOCK -> R.string.done_stock
     Notice.What.REMOVED -> R.string.done_removed
     Notice.What.RESTARTED -> R.string.done_restart
+    Notice.What.SUBBAND_INSTALLED -> R.string.done_subband_installed
+    Notice.What.SUBBAND_REMOVED -> R.string.done_subband_removed
 }
 
 internal fun failureText(kind: Kind?): Int = when (kind) {
@@ -27,6 +29,7 @@ internal fun failureText(kind: Kind?): Int = when (kind) {
     Kind.WRITE_LEFT -> R.string.fail_write_left
     Kind.RESTART_TIMEOUT -> R.string.fail_restart_timeout
     Kind.BACKUP -> R.string.fail_backup
+    Kind.SUBBAND -> R.string.fail_subband
     null -> R.string.fail_other
 }
 
@@ -60,4 +63,5 @@ internal fun stepText(step: Step): Int = when (step) {
     Step.REMOVING -> R.string.step_removing
     Step.RESTARTING -> R.string.step_restarting
     Step.SAVING -> R.string.step_saving
+    Step.PREPARING -> R.string.step_preparing
 }

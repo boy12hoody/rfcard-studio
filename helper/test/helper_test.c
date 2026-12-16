@@ -195,7 +195,7 @@ static void hex_of(const unsigned char *b, int n, char *into) { for (int i = 0; 
 int main(void) {
     static char hex[150000];
     assert(qrtr_find());
-    SAYS("ok 1 qrtr", "hello");
+    SAYS("ok 2 qrtr", "hello");
 
     /* Reading: whole files, with either framing; a missing one is "none". */
     for (prefix = 0; prefix < 2; prefix++) {
@@ -243,6 +243,20 @@ int main(void) {
     assert(!writes && find("/nv/item_files/x") && find("/rfc/rffe_scan/rffe_scan.dat"));
     SAYS("err 13 read", "read /nv/item_files/x");
     SAYS("err 13 read", "read /rfc/../nv/item_files/x");
+    /* The RF calibration files are readable, nothing else of rfnv, and none of them writable. */
+    make("/nv/item_files/rfnv/00029620", 12074);
+    make("/nv/item_files/rfnv/rfnv.bl", 8);
+    SAYS("ok 12074", "stat /nv/item_files/rfnv/00029620");
+    SAYS("none", "read /nv/item_files/rfnv/00029621");
+    static const char *const RFNV_OUT[] = {
+        "/nv/item_files/rfnv/rfnv.bl", "/nv/item_files/rfnv/0002962", "/nv/item_files/rfnv/000296200",
+        "/nv/item_files/rfnv/00029a20", "/nv/item_files/rfnv/10029620", "/nv/item_files/rfnv/", "/nv/item_files/rfnv/000/../x",
+    };
+    for (size_t i = 0; i < sizeof RFNV_OUT / sizeof RFNV_OUT[0]; i++) SAYS("err 13 read", "read %s", RFNV_OUT[i]);
+    writes = 0;
+    SAYS("err 13 not an RF card file", "write /nv/item_files/rfnv/00029620 0 00");
+    SAYS("err 13 not an RF card file", "delete /nv/item_files/rfnv/00029620");
+    assert(!writes && find("/nv/item_files/rfnv/00029620"));
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 0g");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 000");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0");

@@ -63,7 +63,7 @@ import im.hiroki.rfcardstudio.rfcard.LeftOut
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** What a confirmed dialog does. */
-internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART }
+internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART, REBOOT }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -105,6 +105,7 @@ fun StudioScreen(model: StudioViewModel) {
                 Ask.STOCK -> model.writeStock(backup)
                 Ask.REMOVE -> model.remove()
                 Ask.RESTART -> model.restart()
+                Ask.REBOOT -> model.rebootPhone()
             }
         }
     }
@@ -190,7 +191,7 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
 private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-            AnimatedContent(state, Modifier.widthIn(max = 640.dp), contentKey = { listOf(it.step, it.preview, it.restartDue, it.phone == null, it.choice == null, it.legacy?.base, it.legacy?.shown, it.legacy?.saved) }, label = "action") { now ->
+            AnimatedContent(state, Modifier.widthIn(max = 640.dp), contentKey = { listOf(it.step, it.preview, it.restartDue, it.rebootDue, it.phone == null, it.choice == null, it.legacy?.base, it.legacy?.shown, it.legacy?.saved) }, label = "action") { now ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val phone = now.phone
                     val preview = now.preview
@@ -211,6 +212,10 @@ private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Un
                                 TextButton(model::discard) { Text(stringResource(R.string.discard)) }
                             }
                             Action(if (phone.restartsModem) R.string.write_and_restart else R.string.write) { onAsk(Ask.MODIFIED) }
+                        }
+                        now.rebootDue -> {
+                            Text(stringResource(R.string.subband_reboot_due), style = MaterialTheme.typography.bodyMedium)
+                            Action(R.string.restart_phone) { onAsk(Ask.REBOOT) }
                         }
                         now.restartDue -> {
                             Text(stringResource(if (phone.restartsModem) R.string.restart_due else R.string.restart_due_phone), style = MaterialTheme.typography.bodyMedium)
@@ -282,13 +287,14 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                         Ask.STOCK -> R.string.ask_stock
                         Ask.REMOVE -> R.string.ask_remove
                         Ask.RESTART -> R.string.ask_restart
+                        Ask.REBOOT -> R.string.ask_reboot
                     },
                 ),
             )
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (phone.restartsModem) R.string.ask_signal else R.string.ask_phone_restart))
+                Text(stringResource(if (what == Ask.REBOOT) R.string.ask_reboot_note else if (phone.restartsModem) R.string.ask_signal else R.string.ask_phone_restart))
                 if (writes) {
                     Text(stringResource(R.string.ask_undo))
                     Row(
@@ -317,6 +323,7 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                             Ask.MODIFIED, Ask.STOCK -> R.string.confirm_write
                             Ask.REMOVE -> R.string.confirm_remove
                             Ask.RESTART -> R.string.confirm_restart
+                            Ask.REBOOT -> R.string.confirm_reboot
                         },
                     ),
                 )

@@ -41,7 +41,10 @@ import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardEndc
 import im.hiroki.rfcardstudio.rfcard.RfCardNrca
+import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 
 /** Everything that is not the next step: where combos come from, what to look for, going back, and about. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,6 +59,10 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
                 HorizontalDivider()
             }
             LookFor(state.options, idle, model::change)
+            state.phone?.subband?.let { subband ->
+                HorizontalDivider()
+                SubBands(subband, state.options, idle, model, onAsk)
+            }
             state.phone?.let { phone ->
                 HorizontalDivider()
                 Part(R.string.restore_title) {
@@ -69,6 +76,47 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
             }
             HorizontalDivider()
             About()
+        }
+    }
+}
+
+/** B28 / n28 sub-bands: the calibration module first, then the switch that adds them to a build. */
+@Composable
+private fun SubBands(subband: Subband, options: Options, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(R.string.subband_title) {
+    Quiet(stringResource(R.string.subband_note))
+    val unsupported = subband.unsupported
+    if (unsupported != null) {
+        Quiet(stringResource(R.string.subband_unsupported, unsupported))
+        return@Part
+    }
+    val paths = subband.twins?.values?.sorted()?.joinToString().orEmpty()
+    when (subband.module?.state ?: NvbkModule.State.NONE) {
+        NvbkModule.State.NONE -> {
+            Quiet(stringResource(R.string.subband_none, subband.donor.orEmpty()))
+            Outlined(R.string.subband_install, idle, model::prepareSubbands)
+        }
+        NvbkModule.State.PENDING -> {
+            Quiet(stringResource(R.string.subband_pending))
+            Outlined(R.string.restart_phone, idle) { onAsk(Ask.REBOOT) }
+        }
+        NvbkModule.State.REMOVING -> {
+            Quiet(stringResource(R.string.subband_removing))
+            Outlined(R.string.restart_phone, idle) { onAsk(Ask.REBOOT) }
+        }
+        NvbkModule.State.ACTIVE -> {
+            Quiet(stringResource(R.string.subband_active, paths, subband.donor.orEmpty()))
+            SwitchRow(R.string.option_subband, R.string.option_subband_note, options.subBands, idle) { model.change(options.copy(subBands = it)) }
+            if (subband.inPlace) Quiet(stringResource(R.string.subband_remove_first))
+            Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
+        }
+        NvbkModule.State.FAILED -> {
+            Quiet(stringResource(R.string.subband_failed))
+            subband.module?.detail?.takeIf { it.isNotEmpty() }?.let {
+                SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+            }
+            if (subband.inPlace) Quiet(stringResource(R.string.subband_failed_in_place))
+            Outlined(R.string.subband_install_again, idle, model::prepareSubbands)
+            Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
         }
     }
 }

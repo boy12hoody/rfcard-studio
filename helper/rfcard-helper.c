@@ -14,8 +14,10 @@
  *   mode low | online   -> ok
  * A failure answers "err <errno or 0> <what failed>".
  *
- * Only files under /rfc/ can be read, and only an RF card's pair (/rfc/NNNN_0_res.dat, /rfc/NNNN_0_cmn.dat) can be
- * written or deleted: the modem's NV items, IMEI and calibration are out of reach whatever the app asks.
+ * Only files under /rfc/ and the RF calibration files /nv/item_files/rfnv/000NNNNN can be read, and only an RF card's
+ * pair (/rfc/NNNN_0_res.dat, /rfc/NNNN_0_cmn.dat) can be written or deleted: the modem's NV items, IMEI and calibration
+ * cannot be changed whatever the app asks. The calibration is read to tell which variant of the NV backup the modem
+ * restored (the sub-band twins' calibration comes from the backups, never from writes here).
  *
  * Derived from Efira's efira-diagd (GPL-3.0).
  */
@@ -38,7 +40,7 @@
 #define __system_property_get(name, value) ((value)[0] = 0)
 #endif
 
-#define HELPER_VERSION "1"
+#define HELPER_VERSION "2"
 #define FILE_MAX (1024 * 1024)
 #define LINE_MAX_BYTES (2 * FILE_MAX + 256)
 
@@ -70,7 +72,17 @@ static void fail(int err, const char *what) { fprintf(out, "err %d %s\n", err < 
 
 /* ── What may be touched ───────────────────────────────────────────────────────────────────────────────────── */
 
+/* /nv/item_files/rfnv/000 and five digits, nothing more. */
+static int rfnv_file(const char *path) {
+    static const char dir[] = "/nv/item_files/rfnv/000";
+    if (strncmp(path, dir, sizeof dir - 1)) return 0;
+    const char *digits = path + sizeof dir - 1;
+    for (int i = 0; i < 5; i++) if (digits[i] < '0' || digits[i] > '9') return 0;
+    return digits[5] == 0;
+}
+
 static int readable(const char *path) {
+    if (rfnv_file(path)) return 1;
     return !strncmp(path, "/rfc/", 5) && strlen(path) < EFS_PATH && !strstr(path, "..") && !strstr(path, "//");
 }
 

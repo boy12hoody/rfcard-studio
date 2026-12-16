@@ -109,6 +109,8 @@ dependencies {
 // RFCARD_FIXTURES names and skip when it is not set.
 tasks.withType<Test>().configureEach {
     systemProperty("RFCARD_FIXTURES", System.getenv("RFCARD_FIXTURES").orEmpty())
+    // SubbandCalTest: one phone's own NV backups and calibration (never in the repo), laid out as its comment says.
+    systemProperty("RFCARD_SUBBAND", System.getenv("RFCARD_SUBBAND").orEmpty())
     // CardSetVerifyTest builds a whole firmware's cards on every core at once.
     maxHeapSize = "4g"
 }

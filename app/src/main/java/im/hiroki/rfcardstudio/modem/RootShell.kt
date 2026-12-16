@@ -45,6 +45,9 @@ class StudioError(val kind: Kind, val detail: String = "", cause: Throwable? = n
 
         /** The backup of the partitions failed. */
         BACKUP,
+
+        /** The sub-bands or their calibration could not be had: [detail] says why. */
+        SUBBAND,
     }
 }
 

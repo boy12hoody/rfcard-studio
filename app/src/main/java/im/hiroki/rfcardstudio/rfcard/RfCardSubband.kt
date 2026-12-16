@@ -1,0 +1,659 @@
+package im.hiroki.rfcardstudio.rfcard
+
+import java.io.ByteArrayOutputStream
+
+/**
+ * Gives a card the B28 / n28 sub-bands (28A / 28B) another card of the phone defines, in cmn and RES: a port of
+ * qcom-rfcard-efs-override tools/res_subband.py, which explains the fields in full (docs/findings.md, "sub-bands").
+ *
+ * The international cards (0550, 0850) split B28 and n28 in two; the China card 0542 does not. For every base path
+ * of a split band a twin path is added (numbered after the base's last path) with the donor's sub-band 0 -> 1
+ * differences applied to its chain, the donor's cmn field 2.3-2.6 is copied in, and in RES the bands whose donor
+ * table lists the twins get twin records. A twin path has no RF calibration of its own: the modem crashes as soon as
+ * it is tuned unless calibration for it is in place ([im.hiroki.rfcardstudio.nvbk]), so this is only written with that.
+ */
+object RfCardSubband {
+    const val LTE = 8
+    const val NR = 19
+    private const val NOT_SPLIT = 4L
+    /** cmn band numbers of B28 and n28. */
+    val SUPPORTED = setOf(LTE to 27, NR to 13)
+    private const val RECORD_42 = 60
+    private const val RECORD_4 = 104
+    private const val NONE16 = 0xFFFF
+    /** RES field 4: (path tables, per-band index lists) per technology. */
+    private val RES_TABLES = mapOf(LTE to (30 to 21), NR to (33 to 24))
+
+    /** What a build cannot do, said as res_subband.py says it. */
+    class Refused(message: String) : IllegalArgumentException(message)
+
+    /** A base path, its twin, and the donor paths it was matched to. */
+    class Twin(val path: Int, val twin: Int, val donor: Int, val donorTwin: Int, val changes: List<String>)
+
+    /** The sub-band cmn of a card: raw protobuf and the EFS layout, with what it added. */
+    class Cmn(
+        val raw: ByteArray,
+        val efs: ByteArray,
+        /** Base path -> twin path. */
+        val twins: Map<Int, Int>,
+        /** (technology, band) -> sub-bands, as the donor splits them. */
+        val split: Map<Pair<Int, Int>, List<Int>>,
+        val report: List<Twin>,
+        /** The donor's own twins (its sub-band 0 path -> sub-band 1 path). */
+        val donorTwins: Map<Int, Int>,
+    )
+
+    // ---------------------------------------------------------------- protobuf entries
+
+    /** res_subband.py's [number, wire, value, raw]: raw is null once the value has been changed. */
+    internal class Entry(val number: Int, val wire: Int, var varint: Long?, var bytes: ByteArray?, var raw: ByteArray?) {
+        val value: ByteArray get() = requireNotNull(bytes) { "field $number is not length-delimited" }
+        val num: Long get() = requireNotNull(varint) { "field $number is not a varint" }
+
+        fun set(value: ByteArray) {
+            bytes = value
+            raw = null
+        }
+
+        fun set(value: Long) {
+            varint = value
+            raw = null
+        }
+
+        fun copy() = Entry(number, wire, varint, bytes, raw)
+    }
+
+    internal fun entries(data: ByteArray): MutableList<Entry> =
+        protobufFields(data).mapTo(mutableListOf()) { Entry(it.number, it.wire, it.varint, it.bytes, data.copyOfRange(it.start, it.end)) }
+
+    internal fun encode(number: Int, wire: Int, varint: Long?, bytes: ByteArray?): ByteArray {
+        val key = encodeVarint((number.toLong() shl 3) or wire.toLong())
+        return when (wire) {
+            0 -> key + encodeVarint(requireNotNull(varint))
+            2 -> key + encodeVarint(requireNotNull(bytes).size.toLong()) + bytes
+            else -> throw IllegalArgumentException("only varint and length-delimited fields are written")
+        }
+    }
+
+    internal fun join(list: List<Entry>): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (e in list) out.write(e.raw ?: encode(e.number, e.wire, e.varint, e.bytes))
+        return out.toByteArray()
+    }
+
+    private fun newEntry(number: Int, value: ByteArray) = Entry(number, 2, null, value, null)
+    private fun newEntry(number: Int, value: Long) = Entry(number, 0, value, null, null)
+
+    private fun only(list: List<Entry>, number: Int): Entry {
+        val found = list.filter { it.number == number }
+        if (found.size != 1) throw IllegalArgumentException("field $number: expected one entry, found ${found.size}")
+        return found[0]
+    }
+
+    /** Python's `{x[0]: x[2] for x in entries(data) if x[1] == 0}.get(number, 0)`. */
+    private fun varints(list: List<Entry>): Map<Int, Long> {
+        val out = LinkedHashMap<Int, Long>()
+        for (e in list) if (e.wire == 0) out[e.number] = e.num
+        return out
+    }
+
+    /** Python's `{x[0]: x[2] for x in entries(data)}` read for a varint: a later non-varint entry hides it. */
+    private fun lastVarint(list: List<Entry>, number: Int): Long {
+        val last = list.lastOrNull { it.number == number } ?: return 0
+        return last.varint ?: throw IllegalArgumentException("field $number is not a varint")
+    }
+
+    private fun packed(data: ByteArray): List<Long> {
+        val out = mutableListOf<Long>()
+        var pos = 0
+        while (pos < data.size) {
+            val (value, next) = readVarint(data, pos)
+            out += value
+            pos = next
+        }
+        return out
+    }
+
+    private fun pack(values: List<Long>): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (v in values) out.write(encodeVarint(v))
+        return out.toByteArray()
+    }
+
+    private fun u16s(data: ByteArray, offset: Int, count: Int) = IntArray(count) { u16le(data, offset + 2 * it) }
+
+    private fun packU16s(values: IntArray): ByteArray {
+        val out = ByteArray(values.size * 2)
+        for ((i, v) in values.withIndex()) {
+            if (v !in 0..0xFFFF) throw Refused("u16 value $v out of range")
+            putU16le(out, 2 * i, v)
+        }
+        return out
+    }
+
+    /** Hex of a setting, to compare settings as Python compares bytes. */
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    // ---------------------------------------------------------------- cmn
+
+    private class Band(val tech: Int, val band: Int, val sub: Long)
+
+    /** (technology, band, sub-band) of each band of a 1.43 entry. */
+    private fun bandEntries(entry43: ByteArray): List<Band> {
+        val out = mutableListOf<Band>()
+        for (e in entries(entry43)) {
+            if (e.number != 2) continue
+            val inner = entries(e.value)
+            val sub = varints(inner)
+            val bandMsg = inner.firstOrNull { it.number == 2 && it.wire == 2 }
+            val band = bandMsg?.let { lastVarint(entries(it.value), 1) } ?: 0
+            out += Band((sub[1] ?: 0).toInt(), band.toInt(), sub[3] ?: 0)
+        }
+        return out
+    }
+
+    private fun pathKind(entry43: ByteArray) = varints(entries(entry43))[1] ?: 0
+
+    /** [entry43] with the sub-band of every split (technology, band) set to [value] (0 is written as absent). */
+    private fun setSubBands(entry43: ByteArray, split: Set<Pair<Int, Int>>, value: Long): ByteArray {
+        val top = entries(entry43)
+        for (e in top) {
+            if (e.number != 2) continue
+            var inner = entries(e.value)
+            val tech = (varints(inner)[1] ?: 0).toInt()
+            val bandMsg = inner.firstOrNull { it.number == 2 && it.wire == 2 }
+            val band = (bandMsg?.let { lastVarint(entries(it.value), 1) } ?: 0).toInt()
+            if ((tech to band) !in split) continue
+            val subs = inner.filter { it.number == 3 }
+            if (value == 0L) {
+                inner = inner.filterTo(mutableListOf()) { it.number != 3 }
+            } else if (subs.isNotEmpty()) {
+                subs[0].set(value)
+            } else {
+                val at = inner.indices.last { inner[it].number <= 2 } + 1
+                inner.add(at, newEntry(3, value))
+            }
+            e.set(join(inner))
+        }
+        return join(top)
+    }
+
+    private class Element(val key: Triple<Long, Long, Long>, val setting: ByteArray, val entry: Entry)
+
+    /** The count and the elements of a 1.44 chain; an element's key is (type, device, port). */
+    private fun chainElements(chain: ByteArray): Pair<Long?, List<Element>> {
+        val ents = entries(chain)
+        val count = varints(ents)[1]
+        val elements = mutableListOf<Element>()
+        for (e in ents) {
+            if (e.number != 2) continue
+            val inner = entries(e.value)
+            val values = varints(inner)
+            val setting = inner.firstOrNull { it.number == 4 && it.wire == 2 }?.value ?: ByteArray(0)
+            elements += Element(Triple(values[1] ?: 0, values[2] ?: 0, values[3] ?: 0), setting, e)
+        }
+        if (count != elements.size.toLong()) throw IllegalArgumentException("chain count does not match its elements")
+        return count to elements
+    }
+
+    private fun withSetting(element: Entry, setting: ByteArray): Entry {
+        val inner = entries(element.value)
+        only(inner, 4).set(setting)
+        return element.copy().also { it.set(join(inner)) }
+    }
+
+    /** res_subband.py class Cmn: the fields of a cmn the sub-bands touch. */
+    private class CmnFields(raw: ByteArray) {
+        val top = entries(raw)
+        val innerEntry = only(top, 1)
+        val inner = entries(innerEntry.value)
+        val f31Entry = only(inner, 31)
+        val f31 = entries(f31Entry.value)
+        val paths = f31.filter { it.number == 2 }.map { lastVarint(entries(it.value), 1).toInt() }
+        val f42Entry: Entry
+        val e43: List<Entry>
+        val e44: List<Entry>
+        val index: Map<Int, Int>
+        val f2Entry: Entry
+        val f2: MutableList<Entry>
+
+        init {
+            if (only(f31, 1).num != paths.size.toLong()) throw IllegalArgumentException("cmn 1.31.1 does not count the paths")
+            f42Entry = only(inner, 42)
+            if (f42Entry.value.size != RECORD_42 * paths.size) throw IllegalArgumentException("cmn 1.42 is not one 60-byte record per path")
+            e43 = inner.filter { it.number == 43 }
+            e44 = inner.filter { it.number == 44 }
+            if (e43.size != paths.size || e44.size != paths.size) throw IllegalArgumentException("cmn 1.43 / 1.44 do not follow the path list")
+            index = paths.withIndex().associate { it.value to it.index }
+            f2Entry = only(top, 2)
+            f2 = entries(f2Entry.value)
+        }
+
+        fun record42(path: Int) = u16s(f42Entry.value, index.getValue(path) * RECORD_42, RECORD_42 / 2)
+        fun bands(path: Int) = bandEntries(e43[index.getValue(path)].value)
+        fun kind(path: Int) = pathKind(e43[index.getValue(path)].value)
+        fun chain(path: Int) = chainElements(e44[index.getValue(path)].value)
+
+        /** (technology, band) -> sorted sub-bands, from field 2.3 (LTE) and 2.5 (NR). */
+        fun splitBands(): Map<Pair<Int, Int>, List<Int>> {
+            val out = LinkedHashMap<Pair<Int, Int>, MutableSet<Int>>()
+            for ((number, tech) in listOf(3 to LTE, 5 to NR)) {
+                for (e in f2) {
+                    if (e.number != number) continue
+                    val values = entries(e.value)
+                    out.getOrPut(tech to lastVarint(values, 2).toInt()) { sortedSetOf() } += lastVarint(values, 1).toInt()
+                }
+            }
+            return out.mapValues { it.value.sorted() }
+        }
+
+        /** Sub-band 0 path -> sub-band 1 path, from 1.42 u16[12..13]. */
+        fun twins(): Map<Int, Int> {
+            val out = LinkedHashMap<Int, Int>()
+            for (path in paths) {
+                val r = record42(path)
+                if (r[12] == path && r[13] != NONE16) out[path] = r[13]
+            }
+            return out
+        }
+
+        fun serialize(): ByteArray {
+            f31Entry.set(join(f31))
+            innerEntry.set(join(inner))
+            f2Entry.set(join(f2))
+            return join(top)
+        }
+    }
+
+    private fun keyBands(card: CmnFields, path: Int) =
+        card.bands(path).map { it.tech to it.band }.sortedWith(compareBy({ it.first }, { it.second }))
+
+    /** The donor's sub-band 0 path that plays this base path's part: same direction and bands, most equal elements. */
+    private fun matchDonorPath(base: CmnFields, path: Int, donor: CmnFields, donorTwins: Map<Int, Int>, split: Set<Pair<Int, Int>>): Int {
+        val want = keyBands(base, path)
+        val kind = base.kind(path)
+        val baseSet = base.chain(path).second.map { it.key to hex(it.setting) }.toSet()
+        val scored = mutableListOf<Pair<Int, Int>>()
+        for (d in donorTwins.keys) {
+            // A path whose 1.42 u16[2] names another path is a second instance of that one (0850's 538 -> 76).
+            if (donor.record42(d)[2] != d || donor.kind(d) != kind || keyBands(donor, d) != want) continue
+            if (donor.bands(d).any { (it.tech to it.band) in split && it.sub != 0L }) continue
+            scored += donor.chain(d).second.count { (it.key to hex(it.setting)) in baseSet } to d
+        }
+        if (scored.isEmpty()) throw Refused("base path $path: no donor sub-band 0 path with its direction and bands")
+        scored.sortWith(compareByDescending<Pair<Int, Int>> { it.first }.thenByDescending { it.second })
+        if (scored.size > 1 && scored[0].first == scored[1].first) {
+            throw Refused("base path $path: donor paths ${scored.map { it.second }} match it equally")
+        }
+        if (scored[0].first == 0) throw Refused("base path $path: no donor path shares a chain element with it")
+        return scored[0].second
+    }
+
+    /** The base chain with the donor's A -> B element differences applied, and what changed. */
+    private fun twinChain(baseChain: ByteArray, donorA: ByteArray, donorB: ByteArray): Pair<ByteArray, List<String>> {
+        val (_, baseElements) = chainElements(baseChain)
+        val (_, aElements) = chainElements(donorA)
+        val (_, bElements) = chainElements(donorB)
+        if (aElements.map { it.key } != bElements.map { it.key }) throw Refused("donor sub-band 0 and 1 chains do not have the same elements")
+        val out = baseElements.mapTo(mutableListOf()) { it.entry.copy() }
+        val keys = baseElements.mapTo(mutableListOf()) { it.key }
+        val baseSetting = LinkedHashMap<Triple<Long, Long, Long>, ByteArray>()
+        for (e in baseElements) baseSetting[e.key] = e.setting
+        val changes = mutableListOf<String>()
+        for ((position, pair) in aElements.zip(bElements).withIndex()) {
+            val (a, b) = pair
+            if (a.setting.contentEquals(b.setting)) continue
+            val key = a.key
+            val has = baseSetting[key]
+            if (has != null) {
+                if (!has.contentEquals(a.setting)) {
+                    throw Refused("element $key: base setting ${hex(has)} is not the donor's sub-band 0 one ${hex(a.setting)}")
+                }
+                val i = keys.indexOf(key)
+                out[i] = withSetting(out[i], b.setting)
+                changes += "$key ${hex(a.setting)}->${hex(b.setting)}"
+            } else {
+                // Inserted only when the base chain does not use that device at all: the same device on another port
+                // means the front end is wired differently (0550's B28 switch is on port 1, 0542's on port 0).
+                val other = baseSetting.keys.filter { it.first == key.first && it.second == key.second }
+                if (other.isNotEmpty()) throw Refused("element $key: the base chain has that device on $other; wired differently")
+                val before = aElements.subList(0, position).map { it.key }.filter { it in keys }
+                val at = if (before.isEmpty()) 0 else keys.indexOf(before.last()) + 1
+                out.add(at, b.entry.copy())
+                keys.add(at, key)
+                changes += "$key ${hex(b.setting)} inserted"
+            }
+        }
+        val ents = entries(baseChain)
+        val first = ents.indexOfFirst { it.number == 2 }
+        if (ents.subList(first, ents.size).any { it.number != 2 }) throw Refused("chain has fields after its elements; layout not handled")
+        val head = ents.subList(0, first).map { it.copy() }
+        only(head, 1).set(out.size.toLong())
+        return join(head + out) to changes
+    }
+
+    /** The donor cmn's split bands, or null when they are not exactly B28 + n28 (the one set whose layout is known). */
+    fun donorSplit(donorCmnRaw: ByteArray): Map<Pair<Int, Int>, List<Int>>? =
+        runCatching { CmnFields(donorCmnRaw).splitBands() }.getOrNull()?.takeIf { it.keys == SUPPORTED }
+
+    /** res_subband.py add_cmn_sub_bands, then its cmn checks. [metadataByte] is the base card's cmn item's. */
+    fun cmn(baseCmnRaw: ByteArray, donorCmnRaw: ByteArray, metadataByte: Int): Cmn {
+        val base = CmnFields(baseCmnRaw)
+        val donor = CmnFields(donorCmnRaw)
+        val split = donor.splitBands()
+        if (split.isEmpty()) throw Refused("donor cmn defines no sub-bands (field 2.3 / 2.5)")
+        if (split.keys != SUPPORTED) throw Refused("donor splits ${split.keys}, not exactly B28 + n28")
+        if (base.f2.any { it.number in 3..6 }) throw Refused("base cmn already has fields 2.3-2.6")
+        val donorTwins = donor.twins()
+        val splitKeys = split.keys
+        val plan = mutableListOf<Triple<Int, Int, Int>>()
+        for (path in base.paths) {
+            val subs = base.bands(path).filter { (it.tech to it.band) in splitKeys }.map { it.sub }
+            if (subs.isEmpty()) continue
+            if (subs.any { it != NOT_SPLIT }) throw Refused("base path $path: sub-band $subs where $NOT_SPLIT (not split) was expected")
+            val d = matchDonorPath(base, path, donor, donorTwins, splitKeys)
+            plan += Triple(path, d, donorTwins.getValue(d))
+        }
+        if (plan.isEmpty()) throw Refused("base has no path of a split band")
+        val firstNew = base.paths.maxOf { it } + 1
+        val twins = LinkedHashMap<Int, Int>()
+        for ((i, p) in plan.withIndex()) twins[p.first] = firstNew + i
+
+        val records = base.f42Entry.value.copyOf()
+        val newRecords = ByteArrayOutputStream()
+        val new43 = mutableListOf<Entry>()
+        val new44 = mutableListOf<Entry>()
+        val report = mutableListOf<Twin>()
+        for ((path, d, dTwin) in plan) {
+            val twin = twins.getValue(path)
+            val i = base.index.getValue(path)
+            val r = base.record42(path)
+            r[12] = path
+            r[13] = twin
+            System.arraycopy(packU16s(r), 0, records, i * RECORD_42, RECORD_42)
+            val t = r.copyOf()
+            t[2] = when {
+                r[2] == path -> twin
+                r[2] in twins -> twins.getValue(r[2])
+                else -> throw Refused("path $path: 1.42 names path ${r[2]}, which gets no twin")
+            }
+            newRecords.write(packU16s(t))
+            val a43 = base.e43[i].value
+            base.e43[i].set(setSubBands(a43, splitKeys, 0))
+            new43 += newEntry(43, setSubBands(a43, splitKeys, 1))
+            val (chain, changes) = twinChain(base.e44[i].value, donor.e44[donor.index.getValue(d)].value, donor.e44[donor.index.getValue(dTwin)].value)
+            new44 += newEntry(44, chain)
+            report += Twin(path, twin, d, dTwin, changes)
+        }
+        base.f42Entry.set(records + newRecords.toByteArray())
+
+        val last31 = base.f31.indices.last { base.f31[it].number == 2 }
+        for ((k, p) in plan.withIndex()) base.f31.add(last31 + 1 + k, newEntry(2, encode(1, 0, twins.getValue(p.first).toLong(), null)))
+        only(base.f31, 1).set((base.paths.size + plan.size).toLong())
+        for ((number, added) in listOf(43 to new43, 44 to new44)) {
+            val last = base.inner.indices.last { base.inner[it].number == number }
+            base.inner.addAll(last + 1, added)
+        }
+        val donorPart = donor.f2.filter { it.number in 3..6 }.map { it.copy() }
+        val at = (base.f2.indices.lastOrNull { base.f2[it].number < 3 } ?: -1) + 1
+        base.f2.addAll(at, donorPart)
+        val raw = base.serialize()
+
+        checkCmn(baseCmnRaw, raw, donorCmnRaw, twins, splitKeys)
+        return Cmn(raw, RfCardMbn.toEfs(RfCardMbn.buildDat(raw, metadataByte)), twins, split, report, donorTwins)
+    }
+
+    /** res_subband.py check, the cmn half. */
+    private fun checkCmn(baseRaw: ByteArray, newRaw: ByteArray, donorRaw: ByteArray, twins: Map<Int, Int>, split: Set<Pair<Int, Int>>) {
+        val old = CmnFields(baseRaw)
+        val new = CmnFields(newRaw)
+        val donor = CmnFields(donorRaw)
+        fun fail(what: String): Nothing = throw IllegalStateException("sub-band cmn check: $what")
+        if (new.paths != old.paths + twins.values.sorted()) fail("path list")
+        if (new.paths != new.paths.sorted()) fail("path list order")
+        if (new.twins() != twins) fail("1.42 sub-band groups")
+        val newPart = new.f2.filter { it.number in 3..6 }.map { it.raw?.toList() }
+        val donorPart = donor.f2.filter { it.number in 3..6 }.map { it.raw?.toList() }
+        if (newPart.isEmpty() || newPart != donorPart) fail("field 2")
+        for (path in old.paths) {
+            if (path in twins) continue
+            val i = old.index.getValue(path)
+            val j = new.index.getValue(path)
+            if (!old.e43[i].raw.contentEquals(new.e43[j].raw) || !old.e44[i].raw.contentEquals(new.e44[j].raw)) fail("path $path changed")
+            if (!old.record42(path).contentEquals(new.record42(path))) fail("1.42 of $path changed")
+        }
+        for ((path, twin) in twins) {
+            if (new.bands(path).filter { (it.tech to it.band) in split }.map { it.sub }.toSet() != setOf(0L)) fail("path $path sub-band")
+            if (new.bands(twin).filter { (it.tech to it.band) in split }.map { it.sub }.toSet() != setOf(1L)) fail("twin $twin sub-band")
+            if (new.kind(twin) != new.kind(path)) fail("twin $twin direction")
+            new.chain(twin)
+        }
+    }
+
+    // ---------------------------------------------------------------- RES field 4
+
+    private fun bandKey(entry21: ByteArray): Pair<Int, Int> {
+        val values = entries(only(entries(entry21), 1).value)
+        val tech = (varints(values)[1] ?: 0).toInt()
+        val bandMsg = values.firstOrNull { it.number == 2 && it.wire == 2 }
+        val band = (bandMsg?.let { lastVarint(entries(it.value), 1) } ?: 0).toInt()
+        return tech to band
+    }
+
+    private class BandTables(val indexParent: Entry, val order: Map<Pair<Int, Int>, Int>, val tables: List<Entry>)
+
+    /** A technology's per-band index entry (4.21 / 4.24) and path tables (4.30 / 4.33), in their shared order. */
+    private fun bandTables(f4: List<Entry>, tech: Int): BandTables {
+        val (tableNo, indexNo) = RES_TABLES.getValue(tech)
+        val indexParent = only(f4, indexNo)
+        val items = entries(indexParent.value).filter { it.number == 2 }
+        val tables = f4.filter { it.number == tableNo }
+        if (items.size != tables.size) throw IllegalArgumentException("4.$indexNo and 4.$tableNo do not have the same number of bands")
+        val order = LinkedHashMap<Pair<Int, Int>, Int>()
+        for ((k, item) in items.withIndex()) order[bandKey(item.value)] = k
+        return BandTables(indexParent, order, tables)
+    }
+
+    private fun tableRecords(table: Entry): LinkedHashMap<Int, List<IntArray>> {
+        val out = LinkedHashMap<Int, List<IntArray>>()
+        for (e in entries(table.value)) {
+            if (e.wire != 2 || e.value.size % RECORD_4 != 0) throw IllegalArgumentException("path table sub-field is not a list of 104-byte records")
+            out[e.number] = (0 until e.value.size / RECORD_4).map { u16s(e.value, it * RECORD_4, RECORD_4 / 2) }
+        }
+        return out
+    }
+
+    private class Rule(val step: Int, val flags: Map<Int, Int>, val maps: Map<Int, Map<Int, Int>>)
+
+    /** Per sub-table, the donor's A -> B rules: u16[12] step, u16[14] flag map, and value maps of the other columns. */
+    private fun donorRules(records: Map<Int, List<IntArray>>, twins: Map<Int, Int>): Map<Int, Rule> {
+        val rules = LinkedHashMap<Int, Rule>()
+        for ((sub, rows) in records) {
+            val pairs = mutableListOf<Pair<IntArray, IntArray>>()
+            for (a in rows) {
+                val twin = twins[a[4]] ?: continue
+                for (b in rows) if (b[4] == twin && b[13] == a[13] && b[5] == a[5] && b[6] == a[6]) pairs += a to b
+            }
+            if (pairs.isEmpty()) continue
+            val steps = pairs.filter { it.first[12] != NONE16 }.map { it.second[12] - it.first[12] }.toSet()
+            if (steps.size > 1) throw Refused("donor sub-table $sub: pair ids step by ${steps.sorted()}")
+            val flags = LinkedHashMap<Int, MutableSet<Int>>()
+            for ((a, b) in pairs) flags.getOrPut(a[14] shr 12) { linkedSetOf() } += b[14] shr 12
+            val maps = LinkedHashMap<Int, Map<Int, Int>>()
+            for (col in 0 until 52) {
+                if (col in setOf(4, 8, 9, 12, 14)) continue
+                val seen = LinkedHashMap<Int, MutableSet<Int>>()
+                for ((a, b) in pairs) seen.getOrPut(a[col]) { linkedSetOf() } += b[col]
+                val consistent = LinkedHashMap<Int, Int>()
+                for ((k, v) in seen) if (v.size == 1 && v.first() != k) consistent[k] = v.first()
+                if (consistent.isNotEmpty()) maps[col] = consistent
+            }
+            rules[sub] = Rule(steps.firstOrNull() ?: 0, flags.filterValues { it.size == 1 }.mapValues { it.value.first() }, maps)
+        }
+        return rules
+    }
+
+    /**
+     * res_subband.py add_res_twins and its RES checks: [resRaw] (raw protobuf) with twin records for the bands whose
+     * donor table lists the donor's twins. Returns the new raw RES; with nothing to add it is [resRaw] re-encoded.
+     */
+    fun res(resRaw: ByteArray, donorResRaw: ByteArray, cmn: Cmn): ByteArray {
+        val baseTwins = cmn.twins
+        val donorTwins = cmn.donorTwins
+        val top = entries(resRaw)
+        val f4Entry = only(top, 4)
+        val f4 = entries(f4Entry.value)
+        val donorF4 = entries(only(entries(donorResRaw), 4).value)
+        val used12 = mutableSetOf<Int>()
+        for (e in f4) if (e.number in 30..33) for (rows in tableRecords(e).values) for (r in rows) used12 += r[12]
+        for ((tech, band) in cmn.split.keys.sortedWith(compareBy({ it.first }, { it.second }))) {
+            if (tech !in RES_TABLES) continue
+            val bt = bandTables(f4, tech)
+            val dt = bandTables(donorF4, tech)
+            val k = bt.order[tech to band] ?: continue
+            val dk = dt.order[tech to band] ?: continue
+            val donorRecords = tableRecords(dt.tables[dk])
+            val donorListed = donorRecords.values.flatten().map { it[4] }.toSet()
+            if ((donorListed intersect donorTwins.values.toSet()).isEmpty()) continue // left as they are
+            val rules = donorRules(donorRecords, donorTwins)
+            val table = bt.tables[k]
+            val records = tableRecords(table)
+            var rxNew: Map<Int, Int>? = null
+            var rxTwin: Map<Int, Int>? = null
+            val newTables = HashMap<Int, List<IntArray>>()
+            for (sub in records.keys.sorted()) {
+                val rows = records.getValue(sub)
+                val rule = rules[sub]
+                val newIndex = HashMap<Int, Int>()
+                val twinIndex = HashMap<Int, Int>()
+                val layout = mutableListOf<Pair<Boolean, Int>>() // (twin, row)
+                var i = 0
+                while (i < rows.size) {
+                    var j = i
+                    while (j < rows.size && rows[j][4] == rows[i][4]) j++
+                    for (r in i until j) {
+                        newIndex[r] = layout.size
+                        layout += false to r
+                    }
+                    if (rows[i][4] in baseTwins) {
+                        if (rule == null) throw Refused("band $band: the donor has no rule for sub-table $sub")
+                        for (r in i until j) {
+                            twinIndex[r] = layout.size
+                            layout += true to r
+                        }
+                    }
+                    i = j
+                }
+                // TX records index the RX records; RX records index their own table.
+                val refNew = if (sub == 1) newIndex else rxNew
+                val refTwin = if (sub == 1) twinIndex else rxTwin
+                if (refNew == null || refTwin == null) throw Refused("a TX table came before its RX table")
+                val out = mutableListOf<IntArray>()
+                for ((twin, row) in layout) {
+                    val r = rows[row].copyOf()
+                    for (col in intArrayOf(8, 9)) {
+                        if (r[col] == NONE16) continue
+                        r[col] = if (twin && r[col] in refTwin) refTwin.getValue(r[col]) else refNew[r[col]]
+                            ?: throw Refused("band $band: record index ${r[col]} names no record")
+                    }
+                    if (twin) {
+                        rule!!
+                        r[4] = baseTwins.getValue(r[4])
+                        if (r[12] != NONE16) {
+                            r[12] += rule.step
+                            if (r[12] in used12) throw Refused("band $band: pair id ${r[12]} is already used by the base")
+                        }
+                        val path = r[14] and 0xFFF
+                        val twinPath = baseTwins[path] ?: throw Refused("band $band: u16[14] names path $path, which has no twin")
+                        val flag = rule.flags[r[14] shr 12]
+                            ?: throw Refused("band $band: u16[14] flag ${(r[14] shr 12).toString(16)} is not one the donor's sub-band 0 records use (${rule.flags.keys.sorted()})")
+                        r[14] = (flag shl 12) or twinPath
+                        for ((col, mapping) in rule.maps) {
+                            if (col == 15 && r[col] !in mapping) {
+                                val low = LinkedHashMap<Int, Int>()
+                                for ((a, b) in mapping) low[a and 0xFF] = b and 0xFF
+                                low[r[col] and 0xFF]?.let { r[col] = (r[col] and 0xFF00) or it }
+                                continue
+                            }
+                            mapping[r[col]]?.let { r[col] = it }
+                        }
+                    }
+                    out += r
+                }
+                newTables[sub] = out
+                if (sub == 1) {
+                    rxNew = newIndex
+                    rxTwin = twinIndex
+                }
+            }
+            val tbl = entries(table.value)
+            for (e in tbl) {
+                val rows = newTables.getValue(e.number)
+                val bytes = ByteArrayOutputStream()
+                for (r in rows) bytes.write(packU16s(r))
+                e.set(bytes.toByteArray())
+            }
+            table.set(join(tbl))
+            // The band's index lists point at RX records.
+            val parent = entries(bt.indexParent.value)
+            val item = parent.filter { it.number == 2 }[k]
+            val inner = entries(item.value)
+            for (e in inner) {
+                if (e.number != 3) continue
+                val lists = entries(e.value)
+                for (x in lists) {
+                    if (x.number != 1 || x.wire != 2) continue
+                    val combo = entries(x.value)
+                    for (y in combo) {
+                        if (y.wire == 2 && (y.number == 3 || y.number == 5)) {
+                            y.set(pack(packed(y.value).map { (rxNew!![it.toInt()] ?: throw Refused("band $band: index list names record $it")).toLong() }))
+                        }
+                    }
+                    x.set(join(combo))
+                }
+                e.set(join(lists))
+            }
+            item.set(join(inner))
+            bt.indexParent.set(join(parent))
+        }
+        f4Entry.set(join(f4))
+        val out = join(top)
+        checkRes(resRaw, out)
+        return out
+    }
+
+    /** res_subband.py check, the RES half: nothing outside field 4 changed and every record index is in range. */
+    private fun checkRes(baseRaw: ByteArray, newRaw: ByteArray) {
+        fun fail(what: String): Nothing = throw IllegalStateException("sub-band RES check: $what")
+        val strip = { raw: ByteArray -> entries(raw).filter { it.number != 4 }.map { it.number to it.raw!!.toList() } }
+        if (strip(baseRaw) != strip(newRaw)) fail("RES outside field 4 changed")
+        val f4 = entries(only(entries(newRaw), 4).value)
+        for ((tech, tables) in RES_TABLES) {
+            for (e in f4) {
+                if (e.number != tables.first) continue
+                val records = tableRecords(e)
+                val nRx = records[1]?.size ?: 0
+                for (rows in records.values) for (r in rows) for (col in intArrayOf(8, 9)) {
+                    if (r[col] != NONE16 && r[col] >= nRx) fail("4.${tables.first} ($tech): index ${r[col]} out of range")
+                }
+            }
+        }
+    }
+
+    /** An EFS res ([RfCardMbn.toEfs] layout) with the twin records added, in the same layout. */
+    fun resEfs(efsRes: ByteArray, donorResRaw: ByteArray, cmn: Cmn): ByteArray {
+        val raw = RfCardZlib.decompress(efsRes, 5)
+        if (u32le(efsRes, 1) != raw.size.toLong()) throw IllegalArgumentException("res size field does not match")
+        return efsOf(res(raw, donorResRaw, cmn))
+    }
+
+    /** Raw bytes -> EFS DAT layout: `07 <raw_size:u32 LE> <zlib level 6>` (dat_to_efs.py of res_roundtrip.py build_dat). */
+    fun efsOf(raw: ByteArray): ByteArray {
+        val compressed = RfCardZlib.deflate(raw)
+        val out = ByteArray(5 + compressed.size)
+        out[0] = 0x07
+        putU32le(out, 1, raw.size.toLong())
+        System.arraycopy(compressed, 0, out, 5, compressed.size)
+        return out
+    }
+}

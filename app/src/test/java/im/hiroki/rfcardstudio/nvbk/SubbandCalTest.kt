@@ -1,0 +1,154 @@
+package im.hiroki.rfcardstudio.nvbk
+
+import im.hiroki.rfcardstudio.rfcard.RfCardInspect
+import im.hiroki.rfcardstudio.rfcard.RfCardMbn
+import im.hiroki.rfcardstudio.rfcard.RfCardSubband
+import im.hiroki.rfcardstudio.rfcard.RfCardZlib
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * The sub-band twins against the Python tools' outputs for one phone (qcom-rfcard-efs-override res_subband.py,
+ * rfnv_twin_cal.py, oem_nvbk_patch.py; docs/findings.md 2026-12-16/17), which ran on that phone without a crash.
+ * The fixtures are the phone's own NV backups and factory calibration, so they are never in the repo: RFCARD_SUBBAND
+ * names a folder with
+ *   rf_config_0542_0_0.mbn, rf_config_0850_0_0.mbn   base and donor cards
+ *   res-in.dat            a res (EFS layout) the sub-bands go on
+ *   rfnv-stock/000NNNNN   EFS /nv/item_files/rfnv, stock
+ *   rfnv-twin/000NNNNN    rfnv_twin_cal.py's outputs
+ *   dynamic.img, static.img                   oplusdycnvbk, and the static image the modem reads (RF id 3 here)
+ *   expected/cmn.dat, res.dat, dynamic.img, static.img
+ */
+class SubbandCalTest {
+    private fun root(): File {
+        val configured = (System.getProperty("RFCARD_SUBBAND") ?: System.getenv("RFCARD_SUBBAND")).orEmpty().trim()
+        assumeTrue("RFCARD_SUBBAND is not set; the sub-band fixture tests skip", configured.isNotEmpty())
+        return File(configured)
+    }
+
+    private fun file(path: String) = File(root(), path).readBytes()
+
+    private fun dats(card: String) = RfCardMbn.rfcardDats(file("rf_config_${card}_0_0.mbn"))
+    private fun raw(dat: RfCardMbn.Dat) = RfCardZlib.decompress(dat.efs, 5)
+
+    private fun subbandCmn(): RfCardSubband.Cmn {
+        val base = dats("0542").first { it.name.endsWith("_cmn.dat") }
+        val donor = dats("0850").first { it.name.endsWith("_cmn.dat") }
+        return RfCardSubband.cmn(raw(base), raw(donor), base.mbn[1].toInt() and 0xFF)
+    }
+
+    private val twins = mapOf(73 to 218, 74 to 219, 77 to 220, 79 to 221)
+
+    private fun folder(name: String) = File(root(), name).listFiles()!!.filter { it.name.matches(Regex("000\\d{5}")) }
+        .sortedBy { it.name }.associate { it.name.toInt() to it.readBytes() }
+
+    @Test
+    fun cmnMatchesResSubband() {
+        val cmn = subbandCmn()
+        assertEquals(twins, cmn.twins)
+        assertEquals(RfCardSubband.SUPPORTED, cmn.split.keys)
+        assertArrayEquals(file("expected/cmn.dat"), cmn.efs)
+        assertEquals(listOf(76, 77, 78, 79), cmn.report.map { it.donor })
+    }
+
+    @Test
+    fun resMatchesResSubband() {
+        val cmn = subbandCmn()
+        val donorRes = raw(dats("0850").first { it.name.endsWith("_res.dat") })
+        val out = RfCardSubband.resEfs(file("res-in.dat"), donorRes, cmn)
+        assertArrayEquals(file("expected/res.dat"), out)
+        // The route side still reads.
+        RfCardInspect.contents(out)
+        // On the card's own RES too (findings: n28 12 + 2 records -> 24 + 4, B28 left as it is).
+        val stock = dats("0542").first { it.name.endsWith("_res.dat") }
+        val own = RfCardSubband.res(raw(stock), donorRes, cmn)
+        assertEquals(raw(stock).size + 14 * 104, own.size)
+    }
+
+    @Test
+    fun donorSplitOnlyForB28AndN28() {
+        assertNotNull(RfCardSubband.donorSplit(raw(dats("0850").first { it.name.endsWith("_cmn.dat") })))
+        assertNull(RfCardSubband.donorSplit(raw(dats("0542").first { it.name.endsWith("_cmn.dat") })))
+    }
+
+    @Test
+    fun twinCalibrationMatchesRfnvTwinCal() {
+        val built = RfnvTwinCal.build(folder("rfnv-stock"), twins)
+        val python = folder("rfnv-twin")
+        assertEquals(python.keys, built.keys)
+        var sameBytes = 0
+        for ((item, bytes) in built) {
+            val expected = python.getValue(item)
+            val a = RfnvTwinCal.read(bytes)!!
+            val b = RfnvTwinCal.read(expected)!!
+            assertEquals("item $item node count", b.size, a.size)
+            assertTrue("item $item nodes", a.zip(b).all { (x, y) -> x.id == y.id && x.same(y) })
+            assertArrayEquals("item $item header", expected.copyOfRange(0, 8), bytes.copyOfRange(0, 8))
+            if (bytes.contentEquals(expected)) sameBytes++
+        }
+        println("rfnv twin files byte-identical to Python's zlib: $sameBytes / ${built.size}")
+    }
+
+    @Test
+    fun backupsHoldTheStockCalibration() {
+        val stock = folder("rfnv-stock")
+        val dynamic = OemNvbk.rfnvItems(file("dynamic.img"), null)
+        assertEquals(setOf(29618, 29620, 29622, 30006, 30008, 30010, 30016), dynamic.keys intersect folder("rfnv-twin").keys)
+        for ((item, data) in dynamic) if (item in stock) assertArrayEquals("dynamic $item", stock.getValue(item), data)
+        val static = file("static.img")
+        val dynamicImage = file("dynamic.img")
+        assertEquals(3, SubbandCal.staticRfid(static, dynamicImage, stock))
+        assertEquals(setOf(29619, 29621, 29623, 29624, 29653, 29654, 30007, 30009, 30011), SubbandCal.staticItems(static, dynamicImage, 3).keys)
+        // With the twin calibration in EFS (the module running) no variant matches the stock files any more, but RF 3
+        // matches once the twins are added to it.
+        assertNull(SubbandCal.staticRfid(static, dynamicImage, stock + folder("rfnv-twin")))
+        assertEquals(3, SubbandCal.staticRfid(static, dynamicImage, stock + folder("rfnv-twin"), twins))
+        // A file that is neither fails.
+        val broken = stock + folder("rfnv-twin") + (30007 to stock.getValue(30009))
+        assertNull(SubbandCal.staticRfid(static, dynamicImage, broken, twins))
+    }
+
+    @Test
+    fun patchedBackupsMatchOemNvbkPatch() {
+        val python = folder("rfnv-twin")
+        val dynamic = file("dynamic.img")
+        val static = file("static.img")
+        fun changes(image: ByteArray, rfid: Int?) = OemNvbk.rfnvItems(image, rfid).filterKeys { it in python }
+            .mapValues { it.value to python.getValue(it.key) }
+        assertArrayEquals(file("expected/dynamic.img"), OemNvbk.patch(dynamic, changes(dynamic, null)))
+        val staticChanges = SubbandCal.staticItems(static, dynamic, 3).filterKeys { it in python }.mapValues { it.value to python.getValue(it.key) }
+        assertEquals(setOf(29623, 30007, 30011), staticChanges.keys)
+        assertArrayEquals(file("expected/static.img"), OemNvbk.patch(static, staticChanges, 3))
+        // The stock files patched back in give the images back.
+        val stock = folder("rfnv-stock")
+        val back = OemNvbk.rfnvItems(dynamic, null).filterKeys { it in python }.mapValues { it.value to stock.getValue(it.key) }
+        assertArrayEquals(dynamic, OemNvbk.patch(dynamic, back))
+    }
+
+    @Test
+    fun planBuildsWhatTheModemRestored() {
+        val plan = SubbandCal.plan(file("dynamic.img"), file("static.img"), 3, twins)
+        val python = folder("rfnv-twin")
+        assertEquals(python.keys, plan.files.keys)
+        assertEquals(setOf(29618, 29620, 29622, 30006, 30008, 30010, 30016), plan.dynamicItems)
+        // What the patched images restore reads as the Python files (the bytes may differ by zlib build).
+        val restored = OemNvbk.rfnvItems(plan.static!!, 3) + OemNvbk.rfnvItems(plan.dynamic!!, null) // dynamic wins
+        for ((item, expected) in python) {
+            val a = RfnvTwinCal.read(restored.getValue(item))!!
+            val b = RfnvTwinCal.read(expected)!!
+            assertTrue("item $item", a.size == b.size && a.zip(b).all { (x, y) -> x.id == y.id && x.same(y) })
+        }
+        // Other variants of the static image are untouched.
+        for (rfid in listOf(0xFF, 1, 2)) {
+            val before = OemNvbk.subFiles(file("static.img")).filter { it.rfid == rfid }.map { it.raw.toList() }
+            val after = OemNvbk.subFiles(plan.static).filter { it.rfid == rfid }.map { it.raw.toList() }
+            assertEquals("rfid $rfid", before, after)
+        }
+    }
+}
