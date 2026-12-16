@@ -223,7 +223,7 @@ object RfCardGenerator {
             } ?: return null
             used.add(j)
             out[2 + 8 * j + 3] = LOWER_ANTENNAS.getValue(parts[j].dlAnt).toByte()
-            descriptors[i] = ByteKey(descriptors[i].bytes.copyOf().also { it[2] = 0x12 })
+            descriptors[i] = ByteKey(RfDescriptor.atTwoLayers(descriptors[i].bytes))
         }
         return out to descriptors
     }
@@ -272,6 +272,15 @@ object RfCardGenerator {
             return rejected(targets, listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
             return rejected(targets, listOf("card could not be decompressed: ${error.message}"))
+        }
+        // Descriptors are copied from the donor as they are, so they must be in the base card's layout ([RfDescriptor]).
+        val baseSize = baseTables.descriptors.firstOrNull()?.bytes?.size
+        val otherLayout = donorCards.filter { it.index.descriptors.firstOrNull()?.bytes?.size != baseSize }
+        if (otherLayout.isNotEmpty()) {
+            return rejected(
+                targets,
+                otherLayout.map { "donor ${it.card}: its route descriptors are not in the phone card's layout ($baseSize bytes)" },
+            )
         }
         // res_twca_routes.py main: the base must round-trip, or a rebuilt card would not be comparable to it.
         if (!RfCardMbn.buildDat(base.raw, base.dat[1].toInt() and 0xFF).contentEquals(base.dat)) {

@@ -203,7 +203,12 @@ int main(int argc, char **argv) {
     (void)skip;
     if (!qrtr_find()) {
 #endif
-        fputs("err 0 this phone gives no way to the modem's DIAG commands\n", out);
+#ifndef NO_LIBDIAG
+        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (dci: %s; qrtr: %s)\n",
+                skip ? "skipped" : dci.why[0] ? dci.why : "?", qrtr.why);
+#else
+        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (qrtr: %s)\n", qrtr.why);
+#endif
         fflush(out);
         return 1;
     }

@@ -13,8 +13,9 @@ import java.security.MessageDigest
  * - top-level field 7 is the RRC message; its field 3 packs 50-byte LTE combo records, its field 7 counts them;
  * - field 5 holds the route tables, field 36/38/40/42/44 for combos with 1–5 RRC band components; rows are
  *   uint16 route IDs ending in a terminator (0x1fff / 0x3fff);
- * - field 6 holds the route nodes: 12-byte descriptors (field 1, count in field 2) and 4-byte mappings, two uint16
- *   descriptor indexes each (field 3, count in field 4). A route ID indexes the mapping table.
+ * - field 6 holds the route nodes: 12-byte descriptors (10 on SM8975, [RfDescriptor]; field 1, count in field 2) and
+ *   4-byte mappings, two uint16 descriptor indexes each (field 3, count in field 4). A route ID indexes the mapping
+ *   table.
  */
 
 /** Bytes compared by content, usable as a map key (Python compares and hashes `bytes` by value). */
@@ -199,9 +200,20 @@ class RouteNodeTables(
     val mappings: List<Pair<Int, Int>>,
 )
 
-/** Descriptor and mapping sizes (res_twca_routes.py route_node_tables: `count_descriptors * 12`, `* 4`). */
-const val DESCRIPTOR_SIZE = 12
+/** Mapping size (res_twca_routes.py route_node_tables: `count_mappings * 4`). */
 const val MAPPING_SIZE = 4
+
+/**
+ * The descriptor size of a field 6.1 holding [count] descriptors in [bytes]: 12 up to SM8850 (res_twca_routes.py
+ * route_node_tables: `count_descriptors * 12`), 10 on SM8975 ([RfDescriptor]).
+ */
+fun descriptorSize(bytes: Int, count: Long): Int =
+    RfDescriptor.SIZES.firstOrNull { count > 0 && bytes.toLong() == count * it }
+        ?: throw IllegalArgumentException("field 6 table sizes do not match their counts")
+
+/** Field 6.1 split into descriptors of [size] bytes. */
+internal fun splitDescriptors(bytes: ByteArray, size: Int): List<ByteKey> =
+    (bytes.indices step size).map { ByteKey(bytes.copyOfRange(it, it + size)) }
 
 fun routeNodeTables(raw: ByteArray): RouteNodeTables {
     val top6 = field(protobufFields(raw), 6).valueBytes
@@ -210,14 +222,13 @@ fun routeNodeTables(raw: ByteArray): RouteNodeTables {
     val countDescriptors = field(nested, 2).valueVarint
     val mappings = field(nested, 3).valueBytes
     val countMappings = field(nested, 4).valueVarint
-    if (descriptors.size.toLong() != countDescriptors * DESCRIPTOR_SIZE ||
-        mappings.size.toLong() != countMappings * MAPPING_SIZE
-    ) {
+    val size = descriptorSize(descriptors.size, countDescriptors)
+    if (mappings.size.toLong() != countMappings * MAPPING_SIZE) {
         throw IllegalArgumentException("field 6 table sizes do not match their counts")
     }
     return RouteNodeTables(
         top6,
-        (descriptors.indices step DESCRIPTOR_SIZE).map { ByteKey(descriptors.copyOfRange(it, it + DESCRIPTOR_SIZE)) },
+        splitDescriptors(descriptors, size),
         (mappings.indices step MAPPING_SIZE).map { u16le(mappings, it) to u16le(mappings, it + 2) },
     )
 }
@@ -250,14 +261,18 @@ data class RouteSignature(
 
 /**
  * res_twca_routes.py descriptor_signature: uint16 at 0 is band*4+2 (has UL) or band*4 (DL-only), byte 2 is MIMO,
- * uint16 at 6 is UL bandwidth and uint16 at 8 DL bandwidth.
+ * uint16 at 6 is UL bandwidth and uint16 at 8 DL bandwidth. A 10-byte descriptor gives the same fields from its own
+ * places ([RfDescriptor]).
  */
 fun descriptorSignature(descriptor: ByteArray): RouteSignature {
-    val code = u16le(descriptor, 0)
-    if (code % 4 != 0 && code % 4 != 2) {
+    val code = RfDescriptor.code(descriptor)
+    if (code % 4 != 0 && code % 4 != 2 || (RfDescriptor.isKi(descriptor) && code shr 11 != 0)) {
         throw IllegalArgumentException("unsupported descriptor direction code: 0x%04x".format(code))
     }
-    return RouteSignature(code / 4, code % 4 == 2, descriptor[2].toInt() and 0xFF, u16le(descriptor, 6), u16le(descriptor, 8))
+    return RouteSignature(
+        RfDescriptor.band(descriptor), RfDescriptor.hasUl(descriptor), RfDescriptor.mimo(descriptor),
+        RfDescriptor.ulBandwidth(descriptor), RfDescriptor.dlBandwidth(descriptor),
+    )
 }
 
 /** (DL class, DL antennas) → MIMO byte (res_twca_routes.py MIMO). */
@@ -358,8 +373,8 @@ fun ulComponents(record: ByteArray): Int = components(record).count { it.ulClass
  * keep code 0 but carry a UL bandwidth.
  */
 fun looseSignature(descriptor: ByteArray): RouteSignature {
-    val ul = u16le(descriptor, 6)
-    return RouteSignature(u16le(descriptor, 0) / 4, ul > 0, descriptor[2].toInt() and 0xFF, ul, u16le(descriptor, 8))
+    val ul = RfDescriptor.ulBandwidth(descriptor)
+    return RouteSignature(RfDescriptor.band(descriptor), ul > 0, RfDescriptor.mimo(descriptor), ul, RfDescriptor.dlBandwidth(descriptor))
 }
 
 /**
@@ -376,7 +391,7 @@ fun ulCaRows(record: ByteArray, number: Int, signature: List<RouteSignature>, ro
     for ((rowIndex, row) in route.rows[number].orEmpty().withIndex()) {
         val firsts = row.dropLast(1).map { route.descriptors[route.mappings[it].first].bytes }
         if (firsts.map(::looseSignature).sorted() != signature) continue
-        val code2 = firsts.map { u16le(it, 0) }.filter { it % 4 == 2 }.map { it / 4 }
+        val code2 = firsts.filter(RfDescriptor::hasUl).map(RfDescriptor::band)
         if (code2.size != 1 || code2[0] !in ulBands) return null
         hits.add(code2[0] to rowIndex)
     }
@@ -443,7 +458,7 @@ fun matchTargets(
  * over it (rfc_ca_bg_entries_binary_search), so a row out of order is never found.
  */
 fun rowBandKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> =
-    row.dropLast(1).map { routeId -> u16le(descriptors[mappings[routeId].first].bytes, 0) / 4 }
+    row.dropLast(1).map { routeId -> RfDescriptor.band(descriptors[mappings[routeId].first].bytes) }
 
 /** Python's tuple order on band keys. */
 internal fun compareBandKeys(a: List<Int>, b: List<Int>): Int {

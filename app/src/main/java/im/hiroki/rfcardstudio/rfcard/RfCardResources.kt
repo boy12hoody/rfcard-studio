@@ -62,24 +62,17 @@ fun resourcePaths(values: List<Int>): List<Int> = (2 until 14 step 2).map { valu
 fun resourceShape(values: List<Int>): Pair<Int, Int> =
     (2 until 10 step 2).count { values[it] != 255 } to (10 until 14 step 2).count { values[it] != 255 }
 
-fun descriptorBand(descriptor: ByteKey): Int = u16le(descriptor.bytes, 0) / 4
+fun descriptorBand(descriptor: ByteKey): Int = RfDescriptor.band(descriptor.bytes)
 
 /**
  * sig_path → the transceiver LNA inputs (device, port) it uses, from a card's decompressed cmn (res_twca_routes.py
- * lna_ports). cmn field 1 holds the sig_path list (field 31: one entry per path, the number in its first field) and,
- * in the same order, one field 44 per path: the devices along it, each with type (1), device (2) and port (3); type 13
- * is the transceiver. On 0542, B3 36 and B7 56 are both transceiver 70 port 8, and no stock row puts two bands on one
+ * lna_ports). Each path's chain ([cmnPathChains]) lists the devices along it, each with type (1), device (2) and port
+ * (3); type 13 is the transceiver. On 0542, B3 36 and B7 56 are both transceiver 70 port 8, and no stock row puts two bands on one
  * LNA input.
  */
 fun lnaPorts(cmnRaw: ByteArray): Map<Int, Set<Pair<Int, Int>>> {
-    val inner = protobufFields(field(protobufFields(cmnRaw), 1).valueBytes)
-    val paths = protobufFields(field(inner, 31).valueBytes).filter { it.number == 2 }.map { entry ->
-        protobufFields(entry.valueBytes).firstOrNull()?.valueVarint?.toInt() ?: 0
-    }
-    val chains = inner.filter { it.number == 44 }.map { it.valueBytes }
-    if (chains.size != paths.size) throw IllegalArgumentException("cmn field 44 does not follow the sig_path list")
     val ports = HashMap<Int, Set<Pair<Int, Int>>>()
-    for ((path, chain) in paths.zip(chains)) {
+    for ((path, chain) in cmnPathChains(cmnRaw)) {
         val found = HashSet<Pair<Int, Int>>()
         for (element in protobufFields(chain)) {
             if (element.number != 2) continue
@@ -89,6 +82,22 @@ fun lnaPorts(cmnRaw: ByteArray): Map<Int, Set<Pair<Int, Int>>> {
         ports[path] = found
     }
     return ports
+}
+
+/**
+ * The cmn's sig_paths, each with its device chain: cmn field 1 holds the sig_path list (field 31: one entry per path,
+ * the number in its first field) and, in the same order, one chain per path. The chains are field 44 up to SM8850 and
+ * field 42 on SM8975 (where 43 / 44 became 41 / 42); the one whose count follows the path list is taken.
+ */
+internal fun cmnPathChains(cmnRaw: ByteArray): List<Pair<Int, ByteArray>> {
+    val inner = protobufFields(field(protobufFields(cmnRaw), 1).valueBytes)
+    val paths = protobufFields(field(inner, 31).valueBytes).filter { it.number == 2 }.map { entry ->
+        protobufFields(entry.valueBytes).firstOrNull()?.valueVarint?.toInt() ?: 0
+    }
+    val chains = listOf(44, 42).map { number -> inner.filter { it.number == number }.map { it.valueBytes } }
+        .firstOrNull { it.size == paths.size }
+        ?: throw IllegalArgumentException("cmn field 44 does not follow the sig_path list")
+    return paths.zip(chains)
 }
 
 /** The decompressed cmn of a card read by [readCard] (res_twca_routes.py card_cmn). */

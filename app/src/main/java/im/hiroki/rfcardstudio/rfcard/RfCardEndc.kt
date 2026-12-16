@@ -163,7 +163,7 @@ object RfCardEndc {
             val t6 = protobufFields(top6)
             val d = field(t6, 1).valueBytes
             val m = field(t6, 3).valueBytes
-            descriptors = (0 until d.size / DESCRIPTOR_SIZE).map { ByteKey(d.copyOfRange(it * 12, it * 12 + 12)) }
+            descriptors = splitDescriptors(d, descriptorSize(d.size, field(t6, 2).valueVarint))
             mappings = (0 until m.size / MAPPING_SIZE).map { u16le(m, it * 4) to u16le(m, it * 4 + 2) }
             r31 = f5.filter { it.number == 31 }.map { resourceValues(it.valueBytes) }
             r61 = f5.filter { it.number == 61 }.map { resourceValues(it.valueBytes) }
@@ -184,30 +184,31 @@ object RfCardEndc {
         fun component(routeId: Int): Comp {
             val (a, b) = mappings[routeId]
             val d = descriptors[a]
-            val code = u16le(d.bytes, 0)
-            val tech = d.bytes[2].toInt() and 0x0F
-            val contiguous = tech == NR_TECH && (d.bytes[4].toInt() and 0x10) != 0
+            val tech = RfDescriptor.tech(d.bytes)
+            val contiguous = RfDescriptor.contiguousNr(d.bytes)
             val resources = if (contiguous) {
-                val lists = when (d.bytes[11].toInt() and 0xFF) {
+                // SM8975 cards keep no 5.66; which list a class D descriptor indexes there is not known, and these
+                // rows are never built, so its resources are left out of the votes.
+                val lists = when (RfDescriptor.dlClass(d.bytes)) {
                     3 -> r65
-                    4 -> r66
+                    4 -> if (RfDescriptor.isKi(d.bytes)) null else r66
                     else -> null
                 }
                 if (lists != null && b < lists.size) lists[b].map { r61[it] } else emptyList()
             } else {
                 listOf((if (tech == NR_TECH) r61 else r31)[b])
             }
-            return Comp(tech, code / 4, code % 4 == 2, d, resources, contiguous)
+            return Comp(tech, RfDescriptor.band(d.bytes), RfDescriptor.hasUl(d.bytes), d, resources, contiguous)
         }
 
         fun components(row: List<Int>): List<Comp> = row.dropLast(1).map(::component)
     }
 
     private fun descriptorSignature(d: ByteKey): List<Int> {
-        val code = u16le(d.bytes, 0)
+        val x = d.bytes
         return listOf(
-            d.bytes[2].toInt() and 0x0F, code / 4, if (code % 4 == 2) u16le(d.bytes, 6) else 0,
-            2 * ((d.bytes[2].toInt() and 0xFF) shr 4), u16le(d.bytes, 8),
+            RfDescriptor.tech(x), RfDescriptor.band(x), if (RfDescriptor.hasUl(x)) RfDescriptor.ulBandwidth(x) else 0,
+            RfDescriptor.rxLayers(x), RfDescriptor.dlBandwidth(x),
         )
     }
 
@@ -226,7 +227,7 @@ object RfCardEndc {
     /** The sort key of an EN-DC route row: the number of NR components, then the band of each in row order. */
     private fun rowKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> {
         val ds = row.dropLast(1).map { descriptors[mappings[it].first] }
-        return listOf(ds.count { (it.bytes[2].toInt() and 0x0F) == NR_TECH }) + ds.map { u16le(it.bytes, 0) / 4 }
+        return listOf(ds.count { RfDescriptor.tech(it.bytes) == NR_TECH }) + ds.map { RfDescriptor.band(it.bytes) }
     }
 
     private fun lowerBound(keys: List<List<Int>>, key: List<Int>): Int {
@@ -349,14 +350,8 @@ object RfCardEndc {
 
     /** sig_path → receive chain byte, LNA inputs and antenna switch states, from a card's cmn (res_endc.py cmn_paths). */
     private fun cmnPaths(cmnRaw: ByteArray): Map<Int, CmnPath> {
-        val inner = protobufFields(field(protobufFields(cmnRaw), 1).valueBytes)
-        val paths = protobufFields(field(inner, 31).valueBytes).filter { it.number == 2 }.map { entry ->
-            protobufFields(entry.valueBytes).firstOrNull()?.valueVarint?.toInt() ?: 0
-        }
-        val chains = inner.filter { it.number == 44 }.map { it.valueBytes }
-        if (chains.size != paths.size) throw IllegalArgumentException("cmn field 44 does not follow the sig_path list")
         val out = HashMap<Int, CmnPath>()
-        for ((path, chain) in paths.zip(chains)) {
+        for ((path, chain) in cmnPathChains(cmnRaw)) {
             var receive: Int? = null
             val lna = HashSet<Pair<Int, Int>>()
             val switches = LinkedHashMap<Pair<Int, Int>, Int>()
@@ -500,7 +495,7 @@ object RfCardEndc {
                 values[k] = path
                 values[k + 1] = associated[path] ?: values[k + 1]
             }
-            val layers = 2 * ((comp.descriptor.bytes[2].toInt() and 0xFF) shr 4)
+            val layers = RfDescriptor.rxLayers(comp.descriptor.bytes)
             val rx = rxPaths(values)
             if (rx.size != layers) return null to "$tag resource has ${rx.size} receive paths for $layers layers"
             if (rx.toSet() !in (rxSets[comp.tech to comp.band] ?: emptySet<Set<Int>>())) {
@@ -575,7 +570,7 @@ object RfCardEndc {
                     }
                     val found = firstPassing(comps, options)
                     if (found != null) {
-                        val lowered = chosen.filter { ((comps[it].descriptor.bytes[2].toInt() and 0xFF) shr 4) == 2 }
+                        val lowered = chosen.filter { RfDescriptor.rxLayers(comps[it].descriptor.bytes) == 4 }
                         return Triple(found, lowered, null)
                     }
                 }
@@ -703,6 +698,31 @@ object RfCardEndc {
         )
     }
 
+    /**
+     * Every EN-DC record of a card the generator could take (DL LTE / NR band groups, no contiguous NR) with the number
+     * of the card's own EN-DC route rows its signature matches. A card whose records find no row of their own is read
+     * with the wrong descriptor layout ([RfDescriptor]); the tests check this on every card of a firmware.
+     */
+    internal fun ownRowMatches(raw: ByteArray): List<Pair<String, Int>> {
+        if (!hasEndc(raw)) return emptyList()
+        val card = Card(raw)
+        val rrc = Rrc(field(protobufFields(raw), 7).valueBytes)
+        val index = HashMap<Pair<Int, List<List<Int>>>, Int>()
+        for (number in ENDC_FIELDS) {
+            for (row in card.rows[number] ?: emptyList()) {
+                val key = number to sortedSignature(card.components(row).map { descriptorSignature(it.descriptor) })
+                index[key] = (index[key] ?: 0) + 1
+            }
+        }
+        return rrc.refs.indices.mapNotNull { k ->
+            val bgs = rrc.record(k).first
+            if (bgs.any { bgGet(it, "tech") !in setOf(1, 2) || bgGet(it, "dl_bw_class") == 0 }) return@mapNotNull null
+            if (bgs.any { bgGet(it, "tech") == 2 && bgGet(it, "dl_bw_class") > 1 }) return@mapNotNull null
+            val number = ENDC_TABLE_FOR_COMPONENTS[bgs.size] ?: return@mapNotNull null
+            recordExpression(bgs) to (index[number to sortedSignature(bgs.map(::bgSignature))] ?: 0)
+        }
+    }
+
     private const val ALREADY_THERE = "lowered to a sub-variant that is already there"
 
     /** res_endc.py NO_ENDC / NO_DONOR_ENDC: [add]'s refusal when a card has no EN-DC table at all. */
@@ -820,7 +840,7 @@ object RfCardEndc {
                     } ?: break
                     used.add(j)
                     newBgs[j] = bgSet(newBgs[j], "dl_ant", LOWER_ANTENNAS.getValue(bgGet(newBgs[j], "dl_ant")))
-                    descriptors[i] = ByteKey(descriptors[i].bytes.copyOf().also { it[2] = 0x12 })
+                    descriptors[i] = ByteKey(RfDescriptor.atTwoLayers(descriptors[i].bytes))
                     loweredBands.add(comps[i].band)
                 }
                 if (loweredBands.size != lowered.size) {

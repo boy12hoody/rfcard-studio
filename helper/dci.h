@@ -24,6 +24,7 @@ static struct {
                 void (*answer)(unsigned char *, int, void *), void *data);
     int (*peripherals)(int processor, uint16_t *mask);       /* which of them support DCI; may be missing */
     int client, open;
+    char why[192];                  /* why there is no DCI client, for the error the app shows */
 } dci;
 
 /* ── Opening libdiag ───────────────────────────────────────────────────────────────────────────────────────────
@@ -85,7 +86,9 @@ static int dci_find(void *lib) {
 static int dci_client(int processor) {
     int wake = SIGCONT;                     /* the signal the library has the kernel wake it with */
     uint16_t of = DIAG_CON_MPSS;
-    return dci.client_open(&dci.client, &of, processor, &wake) == DCI_NO_ERROR;
+    int got = dci.client_open(&dci.client, &of, processor, &wake);
+    if (got != DCI_NO_ERROR) snprintf(dci.why, sizeof dci.why, "client refused on processor %d (%d)", processor, got);
+    return got == DCI_NO_ERROR;
 }
 
 /* Whether a processor's modem supports DCI: 1 yes, 0 no, -1 unknown. The library can say only once a client is
@@ -101,7 +104,19 @@ static int dci_start(void) {
     void *lib = dlopen(LIBDIAG, RTLD_NOW);
     if (!lib) lib = open_in_sphal();
     if (!lib) lib = open_with_vndk();
-    if (!lib || !dci_find(lib) || !dci.init(NULL)) return 0;
+    if (!lib) {
+        const char *error = dlerror();
+        snprintf(dci.why, sizeof dci.why, "%s", access(LIBDIAG, F_OK) ? "no " LIBDIAG : error ? error : "libdiag does not load");
+        return 0;
+    }
+    if (!dci_find(lib)) {
+        snprintf(dci.why, sizeof dci.why, "libdiag has no DCI functions");
+        return 0;
+    }
+    if (!dci.init(NULL)) {
+        snprintf(dci.why, sizeof dci.why, "Diag_LSM_Init failed (%s /dev/diag)", access("/dev/diag", F_OK) ? "no" : "with");
+        return 0;
+    }
     if (!dci_client(DIAG_PROC_MSM)) {
         dci.deinit();
         return 0;

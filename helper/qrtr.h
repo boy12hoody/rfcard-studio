@@ -47,6 +47,7 @@ static struct {
     struct sockaddr_qrtr modem;
     struct qrtr_server listed[QRTR_LISTED];  /* the DIAG servers the name service named last */
     int nlisted;
+    char why[192];                           /* why no modem command server was found, for the error the app shows */
 } qrtr = { .fd = -1 };
 
 /* Waits at most [wait_ms] for one datagram and its sender. Returns its length, 0 when none came, below 0 when the
@@ -106,6 +107,14 @@ static int qrtr_find(void) {
     qrtr.found = 0;
     int listed = qrtr_lookup(QRTR_DIAG, QRTR_MODEM * QRTR_CHANNELS + QRTR_COMMANDS, qrtr.listed, QRTR_LISTED);
     qrtr.nlisted = listed < 0 ? 0 : listed;
+    if (listed < 0) {
+        snprintf(qrtr.why, sizeof qrtr.why, "name service not reachable (%s)", strerror(errno));
+    } else {
+        /* The DIAG servers it did name, as instance@node, so a phone that numbers them otherwise shows how. */
+        int at = snprintf(qrtr.why, sizeof qrtr.why, "%d DIAG servers", listed);
+        for (int i = 0; i < listed && at > 0 && at < (int)sizeof qrtr.why; i++)
+            at += snprintf(qrtr.why + at, sizeof qrtr.why - (size_t)at, "%s%u@%u", i ? " " : ": ", qrtr.listed[i].instance, qrtr.listed[i].node);
+    }
     for (const struct qrtr_server *s = qrtr.listed; s < qrtr.listed + qrtr.nlisted && !qrtr.found; s++) {
         if (s->instance != QRTR_MODEM * QRTR_CHANNELS + QRTR_COMMANDS || !s->port) continue;
         memset(&qrtr.modem, 0, sizeof qrtr.modem);

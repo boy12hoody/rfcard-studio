@@ -143,6 +143,10 @@ class RfCardDonorTest {
         assertEquals("0542", RfCardPhone.cardOf("rf_config_0542_0_0.mbn"))
         assertNull(RfCardPhone.cardOf("/x/rf_config_0542_1_0.mbn"))
         assertNull(RfCardPhone.cardOf("/x/mcfg_sw.mbn"))
+        assertEquals("0650", RfCardPhone.cardOf("/x/rf_config_0650_0_0_0173.mbn"))
+        assertEquals("0173", RfCardPhone.versionOf("/x/rf_config_0650_0_0_0173.mbn"))
+        assertEquals("", RfCardPhone.versionOf("rf_config_0542_0_0.mbn"))
+        assertNull(RfCardPhone.cardOf("/x/rf_static_1263_00_00_0173.mbn"))
         assertEquals("0542", RfCardPhone.cardId(542))
         assertEquals("/rfc/0542_0_res.dat", RfCardPhone.resPath("0542"))
         assertEquals("/rfc/0542_0_cmn.dat", RfCardPhone.cmnPath("0542"))
@@ -158,7 +162,20 @@ class RfCardDonorTest {
         """.trimIndent()
         val cards = RfCardPhone.parseListing(listing)
         assertEquals(listOf("0542", "0550"), cards.keys.toList())
-        assertEquals("/vendor/firmware_mnt/a/rf_config_0542_0_0.mbn", cards["0542"])
+        assertEquals(listOf("/vendor/firmware_mnt/a/rf_config_0542_0_0.mbn"), cards["0542"])
+    }
+
+    @Test
+    fun aListingKeepsEveryVersionOfACard() {
+        val listing = """
+            /x/rf/rf_config_0650_0_0_0173.mbn
+            /x/rf/rf_config_0650_0_0_0170.mbn
+            /x/rf/rf_config_0601_0_0_0170.mbn
+            /x/rf/rf_static_1263_00_00_0173.mbn
+        """.trimIndent()
+        val cards = RfCardPhone.parseListing(listing)
+        assertEquals(listOf("0601", "0650"), cards.keys.toList())
+        assertEquals(listOf("/x/rf/rf_config_0650_0_0_0170.mbn", "/x/rf/rf_config_0650_0_0_0173.mbn"), cards["0650"])
     }
 
     @Test

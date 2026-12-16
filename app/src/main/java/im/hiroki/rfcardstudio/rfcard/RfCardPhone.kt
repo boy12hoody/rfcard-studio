@@ -8,6 +8,11 @@ import java.util.Base64
  * The phone's RF card MBNs, read as root. On the OnePlus 13 (SM8750) the 43 cards are
  * `rf_config_XXXX_0_0.mbn` under [CARD_DIR] in the mounted modem partition (qcom-rfcard-efs-override
  * docs/findings.md §1); other phones may keep them elsewhere, so a miss there searches /vendor/firmware_mnt.
+ *
+ * SM8975 (OnePlus 16) names them with a version, `rf_config_0601_0_0_0170.mbn`, and ships some cards in two
+ * (0650, 0651 and 0660 as _0170 and _0173 in PYB110_16.0). Both go to the same `/rfc/0650_0_res.dat`. In that
+ * firmware one of the two is always a stub without a route or a combo (the other boards' layout, the mcfg_hw
+ * `rfs_config` folders suggest), so the card is the version that has combos ([pickVersion]).
  */
 object RfCardPhone {
 
@@ -17,14 +22,53 @@ object RfCardPhone {
     /** The mounted modem partition, searched when [CARD_DIR] has no card. */
     const val FIRMWARE_ROOT = "/vendor/firmware_mnt"
 
-    /** `rf_config_XXXX_0_0.mbn` → "XXXX" (res_twca_routes.py base_card_id: `name[10:14]`). */
-    private val CARD_FILE = Regex("""(?:^|/)rf_config_(\d{4})_0_0\.mbn$""")
+    /**
+     * `rf_config_XXXX_0_0.mbn` → "XXXX" (res_twca_routes.py base_card_id: `name[10:14]`), and on SM8975
+     * `rf_config_XXXX_0_0_VVVV.mbn` → "XXXX" in version "VVVV".
+     */
+    private val CARD_FILE = Regex("""(?:^|/)rf_config_(\d{4})_0_0(?:_(\d{4}))?\.mbn$""")
 
     /** The modem writes it when it scans its RF buses at start; its header names the card in use. */
     const val SCAN_PATH = "/rfc/rffe_scan/rffe_scan.dat"
 
     /** The card id an MBN file name carries, or null when it is not an RF card MBN. */
     fun cardOf(path: String): String? = CARD_FILE.find(path.trim())?.groupValues?.get(1)
+
+    /** The version an SM8975 card file name carries ("0173"); "" for an unversioned name, null for no card file. */
+    fun versionOf(path: String): String? = CARD_FILE.find(path.trim())?.groupValues?.get(2)
+
+    /** LTE CA combos of a card MBN; -1 when it cannot be read. */
+    private fun comboCount(mbn: ByteArray): Int = runCatching { readCard(mbn).records.size }.getOrDefault(-1)
+
+    /**
+     * Of one card's files (path → bytes), the one the modem uses: the only one, or the one with the most LTE CA combos,
+     * then the highest version. On PYB110_16.0 a card in two versions always has one without any combo or route.
+     */
+    fun pickVersion(files: Map<String, ByteArray>): String {
+        require(files.isNotEmpty()) { "no card file" }
+        if (files.size == 1) return files.keys.single()
+        val combos = files.mapValues { comboCount(it.value) }
+        return files.keys.sortedWith(
+            compareByDescending<String> { combos.getValue(it) }.thenByDescending { versionOf(it).orEmpty() },
+        ).first()
+    }
+
+    /** Card id → its files from a list of paths, versions sorted. */
+    fun versions(paths: Collection<String>): Map<String, List<String>> {
+        val out = sortedMapOf<String, MutableList<String>>()
+        for (path in paths) {
+            val card = cardOf(path) ?: continue
+            out.getOrPut(card) { mutableListOf() }.add(path)
+        }
+        return out.mapValues { (_, list) -> list.sortedBy { versionOf(it).orEmpty() } }
+    }
+
+    /**
+     * Card id → its file, from card files on disk or read off the phone (path → bytes): [pickVersion] where a card has
+     * more than one.
+     */
+    fun pick(files: Map<String, ByteArray>): Map<String, String> =
+        versions(files.keys).mapValues { (_, paths) -> if (paths.size == 1) paths[0] else pickVersion(paths.associateWith { files.getValue(it) }) }
 
     /** The card number of rffe_scan.dat ([RfCardRffe.Scan.card]: 542) as the MBN names it: "0542". */
     fun cardId(card: Long): String = "%04d".format(card)
@@ -33,15 +77,18 @@ object RfCardPhone {
     fun resPath(card: String) = "/rfc/${card}_0_res.dat"
     fun cmnPath(card: String) = "/rfc/${card}_0_cmn.dat"
 
-    /** Card id → MBN path from a listing (one path a line); the first path of a card wins. */
-    fun parseListing(text: String): Map<String, String> {
-        val cards = sortedMapOf<String, String>()
+    /**
+     * Card id → MBN paths from a listing (one path a line). Of the same file name in two folders the first wins; the
+     * versions of one card are all kept, sorted.
+     */
+    fun parseListing(text: String): Map<String, List<String>> {
+        val names = LinkedHashMap<String, String>()
         for (line in text.lineSequence()) {
             val path = line.trim()
-            val card = cardOf(path) ?: continue
-            cards.putIfAbsent(card, path)
+            if (cardOf(path) == null) continue
+            names.putIfAbsent(path.substringAfterLast('/'), path)
         }
-        return cards
+        return versions(names.values)
     }
 
     /** "path base64" lines (the shell's `echo "$f $(base64 -w0 $f)"`) → path → bytes; empty files are skipped. */
@@ -58,13 +105,15 @@ object RfCardPhone {
         return out
     }
 
-    /** The phone's RF card MBNs: card id → path. Blocking; root. */
+    /** The phone's RF card MBNs: card id → path, the version in use where a card has several. Blocking; root. */
     fun list(): Map<String, String> {
-        val script = "ls $CARD_DIR/rf_config_*_0_0.mbn 2>/dev/null || find $FIRMWARE_ROOT -name 'rf_config_*_0_0.mbn' 2>/dev/null"
+        val script = "ls $CARD_DIR/rf_config_*_0_0*.mbn 2>/dev/null || find $FIRMWARE_ROOT -name 'rf_config_*_0_0*.mbn' 2>/dev/null"
         val result = RootShell.run(script, 30_000)
         val cards = parseListing(result.out)
         if (cards.isEmpty()) throw StudioError(StudioError.Kind.NO_CARD_FILES)
-        return cards
+        val several = cards.values.filter { it.size > 1 }.flatten()
+        val read = if (several.isEmpty()) emptyMap() else read(several)
+        return cards.mapValues { (_, paths) -> if (paths.size == 1) paths[0] else pickVersion(paths.associateWith { read.getValue(it) }) }
     }
 
     /** Reads the MBNs at [paths] (from [list]): path → bytes. Blocking; root. */

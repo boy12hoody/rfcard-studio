@@ -72,7 +72,12 @@ class CardSetVerifyTest {
         val root = System.getenv("RFCARD_VERIFY").orEmpty().trim()
         assumeTrue("RFCARD_VERIFY is not set; the card set check skips", root.isNotEmpty())
         val files = File(root).walkTopDown().filter { it.isFile && it.name.startsWith("rf_config_") && it.name.endsWith(".mbn") }.toList()
-        val cards = files.mapNotNull { f -> RfCardPhone.cardOf(f.name)?.let { it to f.readBytes() } }.toMap().toSortedMap()
+        // A card in several versions (SM8975) is the one the app takes on a phone (RfCardPhone.pick).
+        val byPath = files.filter { RfCardPhone.cardOf(it.name) != null }.associate { it.path to it.readBytes() }
+        val picked = RfCardPhone.pick(byPath)
+        val cards = picked.mapValues { byPath.getValue(it.value) }.toSortedMap()
+        val versions = picked.values.map { File(it).name }.filter { RfCardPhone.versionOf(it).orEmpty().isNotEmpty() }
+        val unpicked = byPath.keys.map { File(it).name }.filter { RfCardPhone.versionOf(it).orEmpty().isNotEmpty() && it !in versions }.sorted()
         val unread = files.filter { RfCardPhone.cardOf(it.name) == null }.map { it.name }.sorted()
         assertTrue(
             "no rf_config_XXXX_0_0.mbn under $root" + if (unread.isNotEmpty()) "; card files the app does not take: $unread" else "",
@@ -156,6 +161,7 @@ class CardSetVerifyTest {
             val summary = buildString {
                 appendLine("$root: ${cards.size} cards, ${bases.size} bases, ${rows.size} builds, ${failures.size} failures, %.1f s".format(seconds))
                 if (unread.isNotEmpty()) appendLine("card files the app does not take: $unread")
+                if (unpicked.isNotEmpty()) appendLine("versions left for another of the same card: $unpicked")
                 lines.forEach(::appendLine)
                 failures.take(50).forEach { appendLine("FAIL base ${it.base} donor ${it.donor}: ${it.note}") }
             }
