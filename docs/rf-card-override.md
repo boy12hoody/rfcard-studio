@@ -49,8 +49,8 @@ For each combo of the donor card, every variant of it (UL on another component, 
 the donor's route row by the components' band, UL presence, DL MIMO and UL/DL bandwidth, and must match **exactly
 one**. The route descriptor is copied; the RF resource behind it (field 5.31, the card's own path numbers) is not: it
 is translated to the phone card's own resources. A variant is left out, and listed with why, when its row is not
-unique, when a path has no counterpart on the phone card, when two bands would share a path or an LNA input, or when
-it pairs mid/high-band paths the phone card never routes together. The rest is built. The UL QAM index in a record is
+unique, when a path has no counterpart on the phone card, when two bands would share a path, an LNA input or a
+receiver, or when it pairs mid/high-band paths the phone card never routes together. The rest is built. The UL QAM index in a record is
 the card's own numbering too (0542 and 0850 write 1 and 3 where 055x and 068x write 2 and 5), so a donor record takes
 the phone card's. The base card's records, rows and other fields are kept; new rows go in where they sort.
 
@@ -110,11 +110,33 @@ With every switch on, on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
 
 | Donor | LTE CA | EN-DC |
 |---|---|---|
-| 0850 alone | 578 | 274 |
-| All (36 of the 42 other cards, 0850 first) | 797 | 500 |
-| All, twelve combos and Taiwan EN-DC (up to 1.1.3, runs on the phone) | 186 | 238 |
+| 0850 alone | 578 | 222 |
+| All (36 of the 42 other cards, 0850 first) | 783 | 425 |
+| All, twelve combos and Taiwan EN-DC | 184 | 199 |
+
+Up to 1.2.3 a build could give two bands one receiver (below); the twelve-combo build that ran on the phone up to
+1.1.3 had 186 / 238, and the 1.2.2 build with every combo (797 / 500) crash-looped the modem.
 
 Python builds the same files from the same donors in the same order; a test checks the merged one.
+
+### Receivers
+
+The first two of a resource's 18 values say which receivers it holds: each hex digit is one, 0xF none. B3 4RX on
+0542 is `67, 51` (0x43, 0x33: receivers 4 and 3, and 3); a 2RX resource is `243, 243` (0xF3, 0xF3: 3 and 3). Every
+card of SM8750, SM8850 and SM8975 uses the same pairs, in three groups: 4RX 0x34/0x43 + 0x33, 0x56/0x65 + 0x44,
+0x78/0x87 + 0x55, and 2RX 0xF3/0xF4 + 0xF3, 0xF5/0xF6 + 0xF4, 0xF7/0xF8 + 0xF5. In 96,125 stock LTE CA rows of 137
+cards two bands never hold one receiver; in the EN-DC rows it happens in 199 of 63,106, always with resource pairs of
+the card's own (0542: B3 4RX `67, 51` next to n78 4RX `67, 51`, on chains of its own). The sig_paths do not show it:
+on 0542 B1 2RX [148, 19] and B41 2RX [153, 93] both hold 0xF3, on paths that never meet.
+
+A new row may give two bands one receiver only with a resource pair the phone card's own rows have. Up to 1.2.3 the
+check looked at paths and LNA inputs only, and lowering a band to two antennas took any of the phone card's 2RX
+resources. The 1.2.2 build for 0542 had 69 LTE CA and 103 EN-DC rows that broke the rule, and on the phone the modem
+crash-looped (2026-12-16): nine times in three minutes with `trm_rf_alloc.cpp:1696: RF alloc returned FALSE for
+bands: 0x20000 0x40000000 0x4` (B3 and two bits above band 32 that are not decoded), then once with
+`rf_nr5g_scout_cfg.c:1287: … slot … already taken (rfm_dev 12)` and once with `… bands: 0x0 0x100 0x5` (B1 + B3 + B41,
+bit n − 1 for band n; the build had B1 4RX `67, 51` with B41 2RX `243, 243`). The tests now check every row of every
+build for it.
 
 ## Writing
 
