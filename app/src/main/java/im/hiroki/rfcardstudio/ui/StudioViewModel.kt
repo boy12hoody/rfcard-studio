@@ -11,6 +11,7 @@ import im.hiroki.rfcardstudio.modem.RootShell
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect
+import im.hiroki.rfcardstudio.rfcard.RfCardLegacy
 import im.hiroki.rfcardstudio.rfcard.RfCardMbn
 import im.hiroki.rfcardstudio.rfcard.RfCardOverride
 import im.hiroki.rfcardstudio.rfcard.RfCardPhone
@@ -23,9 +24,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /** What is being done now; one thing at a time. */
-enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING }
+enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING, SAVING }
 
 /** The phone's card and what the modem's file system holds for it. */
 class Phone(
@@ -63,6 +67,27 @@ sealed interface Notice {
     enum class What { MODIFIED, STOCK, REMOVED, RESTARTED }
 }
 
+/**
+ * An SM8650 phone ([RfCardLegacy]): its cards are ELF files the modem fetches over TFTP, not /rfc/ DATs. A card is
+ * built and checked here and can be saved to the app's folder; nothing is written to the phone, because whether the
+ * modem loads a changed file, and how to serve it one, is not known.
+ */
+data class Legacy(
+    /** Card id ("511_0_0") → path on the phone. */
+    val cards: Map<String, String>,
+    /** The card the RF scan names, when it was read and the phone has that file. */
+    val scanCard: String?,
+    /** Why the scan gave no card; null when it did. */
+    val scanProblem: String?,
+    /** The card taken as the phone's. */
+    val base: String?,
+    val choice: RfCardLegacy.Choice? = null,
+    /** The build shown: [RfCardLegacy.Choice.merged] or the best single donor's until another is picked. */
+    val shown: RfCardLegacy.Build? = null,
+    /** Where [shown] was saved. */
+    val saved: String? = null,
+)
+
 data class UiState(
     val step: Step? = Step.CHECKING,
     val phone: Phone? = null,
@@ -73,6 +98,8 @@ data class UiState(
     val notice: Notice? = null,
     /** A change the modem has not read yet. */
     val restartDue: Boolean = false,
+    /** Set instead of [phone] on an SM8650 phone. */
+    val legacy: Legacy? = null,
 )
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -116,6 +143,15 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         current.update { it.copy(backup = backup) }
         Chip.notQualcomm()?.let { throw StudioError(StudioError.Kind.NOT_QUALCOMM, it) }
         RootShell.require()
+        val cards = try {
+            RfCardPhone.list()
+        } catch (none: StudioError) {
+            if (none.kind != StudioError.Kind.NO_CARD_FILES) throw none
+            val legacy = RfCardPhone.listLegacy()
+            if (legacy.isEmpty()) throw none
+            lookLegacy(legacy)
+            return
+        }
         val (scan, card) = ModemHelper.open(app).use { helper ->
             val bytes = helper.read(RfCardPhone.SCAN_PATH) ?: throw StudioError(StudioError.Kind.NO_CARD)
             val card = try {
@@ -125,7 +161,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             }
             bytes to card
         }
-        val path = RfCardPhone.list()[card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, card)
+        val path = cards[card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, card)
         val dats = RfCardMbn.rfcardDats(RfCardPhone.read(listOf(path)).getValue(path))
         fun stock(of: String) = dats.firstOrNull { it.path == of }?.efs ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, of)
         val stockRes = stock(RfCardPhone.resPath(card))
@@ -136,6 +172,78 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             RfCardInspect.inPlace(res, cmn, stockRes, stockCmn), res, ModemRestart.refusal() == null,
         )
         current.update { it.copy(phone = phone) }
+    }
+
+    /** The scan names the card where it can; on SM8650 the helper may not reach the modem, so a failure only asks. */
+    private fun lookLegacy(cards: Map<String, String>) {
+        var problem: String? = null
+        val hwid = try {
+            ModemHelper.open(app).use { helper -> helper.read(RfCardPhone.SCAN_PATH)?.let { RfCardRffe.parseScan(it).card } }
+        } catch (failure: Exception) {
+            problem = failure.message ?: failure.javaClass.simpleName
+            null
+        }
+        if (hwid == null && problem == null) problem = "${RfCardPhone.SCAN_PATH} is not there"
+        val scanCard = hwid?.let(RfCardLegacy::defaultCard)?.takeIf { it in cards }
+        if (hwid != null && scanCard == null) problem = "the RF scan names card $hwid; the phone has no ${RfCardLegacy.defaultCard(hwid)}.mbn"
+        val kept = current.value.legacy?.base?.takeIf { it in cards }
+        current.update { it.copy(phone = null, legacy = Legacy(cards, scanCard, problem, kept ?: scanCard)) }
+    }
+
+    fun pickLegacyBase(card: String) = current.update { s ->
+        val legacy = s.legacy
+        if (s.step != null || legacy == null || card !in legacy.cards) s else s.copy(legacy = Legacy(legacy.cards, legacy.scanCard, legacy.scanProblem, card))
+    }
+
+    fun showLegacy(build: RfCardLegacy.Build) = current.update { s ->
+        if (s.step != null || s.legacy == null) s else s.copy(legacy = s.legacy.copy(shown = build, saved = null))
+    }
+
+    /** Reads every legacy card off the phone and tries each other one as donor of the phone's ([RfCardLegacy.choose]). */
+    fun buildLegacy() {
+        val legacy = current.value.legacy ?: return
+        val base = legacy.base ?: return
+        val lowerMimo = current.value.options.lowerMimo
+        run(Step.BUILDING) {
+            val files = RfCardPhone.read(legacy.cards.values)
+            val choice = RfCardLegacy.choose(base, legacy.cards.mapValues { files.getValue(it.value) }, lowerMimo)
+            current.update { it.copy(legacy = it.legacy?.copy(choice = choice, shown = choice.merged ?: choice.best, saved = null)) }
+        }
+    }
+
+    /**
+     * Saves the shown build to the app's folder (Android/data/im.hiroki.rfcardstudio/files/legacy/BASE-TIME/): the
+     * card under the name the modem asks for, and report.json. Nothing goes to the phone's firmware.
+     */
+    fun saveLegacy() {
+        val build = current.value.legacy?.shown?.takeIf { it.accepted } ?: return
+        run(Step.SAVING) {
+            val root = app.getExternalFilesDir("legacy") ?: File(app.filesDir, "legacy")
+            val dir = File(root, "${build.baseCard}-${System.currentTimeMillis() / 1000}").apply { mkdirs() }
+            File(dir, "${build.baseCard}.mbn").writeBytes(build.output!!)
+            File(dir, "report.json").writeText(legacyReport(build).toString(2) + "\n")
+            current.update { it.copy(legacy = it.legacy?.copy(saved = dir.absolutePath)) }
+        }
+    }
+
+    private fun legacyReport(build: RfCardLegacy.Build) = JSONObject().apply {
+        put("base", build.baseCard)
+        put("card", build.baseName)
+        put("donors", JSONArray(build.donors))
+        put("lower_mimo", current.value.options.lowerMimo)
+        put("lte_ca_before", build.lteBefore)
+        put("lte_ca_after", build.lteAfter)
+        put("bg_info_before", build.bgBefore)
+        put("bg_info_after", build.bgAfter)
+        put("added_keys", JSONArray(build.addedKeys))
+        put("skipped", JSONObject(build.rows.filter { it.status != RfCardLegacy.Status.ADDED }.groupingBy { it.status.name }.eachCount()))
+        put("rejected_donors", JSONObject(build.rejectedDonors))
+        put("output_sha256", build.outputSha256)
+        put("output_size", build.output?.size)
+        put("checks", JSONArray(build.checks.map { JSONObject().put("name", it.name).put("passed", it.passed).put("detail", it.detail) }))
+        put("signature_regenerated", false)
+        put("written_to_phone", false)
+        put("tftp_path", "/readonly/firmware/image/modem_pr/so/${build.baseCard}.mbn")
     }
 
     fun change(options: Options) = current.update { if (it.step != null) it else it.copy(options = options, choice = null, preview = null) }

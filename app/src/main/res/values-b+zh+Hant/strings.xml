@@ -118,4 +118,21 @@
     <string name="about_license">自由軟體，採 GNU GPL v3.0 授權，不提供任何擔保。跟數據機溝通的部分源自 reyzzxx 的 Efira。</string>
     <string name="about_source">原始碼</string>
     <string name="about_language">變更語言</string>
+    <string name="step_saving">正在儲存…</string>
+    <string name="legacy_title">舊式 RF card 格式（SM8650）</string>
+    <string name="legacy_note">這支手機的 RF card 是 modem_pr/so 裡的 ELF 檔，數據機透過 TFTP 從唯讀的韌體分割區讀取。App 可以產生、檢查並儲存修改後的卡片，但還不能放進手機：數據機會不會接受改過的檔案、要怎麼讓它讀到，目前都還沒有證實。</string>
+    <string name="legacy_base">手機使用的卡</string>
+    <string name="legacy_from_scan">%1$s（RF 掃描結果）</string>
+    <string name="legacy_no_scan">RF 掃描沒有指出卡號，請選這支手機使用的卡。</string>
+    <string name="legacy_build">產生並檢查</string>
+    <string name="legacy_save">儲存卡片</string>
+    <string name="legacy_counts">LTE CA %1$d → %2$d · 路由描述 %3$d → %4$d</string>
+    <string name="legacy_donor">來源：%1$s</string>
+    <string name="legacy_merged">%1$d 張卡合併</string>
+    <string name="legacy_skipped">略過 %1$d 組：這張卡缺少所需資源，或格式還看不懂。</string>
+    <string name="legacy_checks">檢查</string>
+    <string name="legacy_nothing">沒有其他卡能加入這張卡承載得了的組合。</string>
+    <string name="legacy_not_deployed">未寫入手機。雜湊已重算，但簽章仍是原本的。</string>
+    <string name="legacy_saved">已儲存到 %1$s</string>
+    <string name="legacy_sources">來源</string>
 </resources>

@@ -120,4 +120,21 @@
     <string name="about_source">Source code</string>
     <string name="about_efira" translatable="false">Efira</string>
     <string name="about_language">Change language</string>
+    <string name="step_saving">Saving…</string>
+    <string name="legacy_title">Older RF card layout (SM8650)</string>
+    <string name="legacy_note">This phone keeps its RF cards as ELF files in modem_pr/so, which the modem fetches over TFTP from the read-only firmware partition. The app can build, check and save a modified card, but cannot put it on the phone: whether the modem accepts a changed file, and how to serve it one, is not known yet.</string>
+    <string name="legacy_base">The phone’s card</string>
+    <string name="legacy_from_scan">%1$s, from the RF scan</string>
+    <string name="legacy_no_scan">The RF scan did not name the card; pick the one this phone uses.</string>
+    <string name="legacy_build">Build and check</string>
+    <string name="legacy_save">Save the card</string>
+    <string name="legacy_counts">LTE CA %1$d → %2$d · route descriptors %3$d → %4$d</string>
+    <string name="legacy_donor">From %1$s</string>
+    <string name="legacy_merged">%1$d cards together</string>
+    <string name="legacy_skipped">%1$d combos left out: this card lacks their resources, or their layout is not understood.</string>
+    <string name="legacy_checks">Checks</string>
+    <string name="legacy_nothing">No other card adds a combo this card can carry.</string>
+    <string name="legacy_not_deployed">Not written to the phone. The hashes are rebuilt, but the signature is the original one.</string>
+    <string name="legacy_saved">Saved to %1$s</string>
+    <string name="legacy_sources">Sources</string>
 </resources>

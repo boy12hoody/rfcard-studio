@@ -170,3 +170,27 @@ layout, none would.
 
 The RRC side (50-byte LTE records, NR band groups, EN-DC references and properties) is as before. A build never mixes
 the two layouts: a donor whose descriptors are not the phone card's size is refused.
+
+## SM8650: the older card layout (offline only)
+
+The OnePlus 12 (SM8650, PJD110) has no `rf_config_XXXX_0_0.mbn` and no `/rfc/` DATs. Its 34 cards are ELF32 Hexagon
+shared objects, `modem_pr/so/<hwid>_<x>_<y>.mbn` (511_0_0 is the Chinese card), which the modem asks the phone's
+TFTP server for as `/readonly/firmware/image/modem_pr/so/%lu_%lx_%lx.mbn`. `RfCardLegacy` (a port of
+qcom-rfcard-efs-override `tools/legacy_lte_ca.py`) reads the 50-byte LTE CA records and the 12-byte `bg_infos` route
+descriptors through the dynamic symbol table, adds the donor records whose every component finds a descriptor the
+card can express (Lower MIMO tries 2RX first), appends the new arrays after the last segment's BSS, repoints the
+descriptor, the count and both symbols, and rebuilds the MBN v7 SHA-384 hash table. The OPLUS signature is kept as it
+was, so the hashes no longer match what it signs.
+
+On such a phone the app lists these cards, takes the one the RF scan names (or asks), builds from every other card,
+checks the result (it parses again; arrays, hashes, every untouched byte, layout past the BSS, symbols, descriptors)
+and saves it with a report to `Android/data/im.hiroki.rfcardstudio/files/legacy/`. It writes nothing to the phone:
+the helper only reaches `/rfc/` in the modem's EFS, these files live on a read-only partition, and whether the modem
+loads a changed, re-hashed file over TFTP has not been tried.
+
+Checked offline with `tools/verify-cards.sh` on PJD110_11.F.57_2570_202608111410: 34 cards, 1,156 builds, no failure;
+every card rebuilds byte for byte unchanged. `tools/verify/legacy_parity.py` rebuilds every accepted single-donor
+build with `legacy_lte_ca.py merge --all-missing --lower-mimo`: 93 of 444 are byte for byte the same and the other
+351 are refused by the Python tool, which raises on a class B, 8-antenna component (EU donors) where the app skips that
+record. The targeted build of 511 from 516 (7A-3A-1A, 28A-3A; 84 → 93 LTE CA, bg_infos 205 → 206) is the Python tool's
+byte for byte (`RfCardLegacyTest`).

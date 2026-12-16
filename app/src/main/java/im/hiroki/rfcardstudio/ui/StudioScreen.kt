@@ -85,7 +85,10 @@ fun StudioScreen(model: StudioViewModel) {
         val phone = state.phone
         Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
             if (phone == null) {
-                Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) { state.notice?.let { NoticeCard(it, model::dismissNotice) } }
+                Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+                    state.notice?.let { NoticeCard(it, model::dismissNotice) }
+                    state.legacy?.let { LegacyPanel(it, idle, model) }
+                }
             } else Phone(state, phone, model)
         }
     }
@@ -181,7 +184,7 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
 private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-            AnimatedContent(state, Modifier.widthIn(max = 640.dp), contentKey = { listOf(it.step, it.preview, it.restartDue, it.phone == null, it.choice == null) }, label = "action") { now ->
+            AnimatedContent(state, Modifier.widthIn(max = 640.dp), contentKey = { listOf(it.step, it.preview, it.restartDue, it.phone == null, it.choice == null, it.legacy?.base, it.legacy?.shown, it.legacy?.saved) }, label = "action") { now ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val phone = now.phone
                     val preview = now.preview
@@ -189,6 +192,11 @@ private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Un
                         now.step != null -> {
                             Text(stringResource(stepText(now.step)), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge)
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                        }
+                        phone == null && now.legacy != null -> {
+                            val shown = now.legacy.shown?.takeIf { it.accepted && it.baseCard == now.legacy.base }
+                            if (shown != null && now.legacy.saved == null) Action(R.string.legacy_save, onClick = model::saveLegacy)
+                            Action(R.string.legacy_build, now.legacy.base != null, quiet = shown != null, onClick = model::buildLegacy)
                         }
                         phone == null -> Action(R.string.check_again, onClick = model::check)
                         preview != null && !preview.same -> {

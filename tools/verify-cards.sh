@@ -5,7 +5,8 @@
 #   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR]
 #
 # SOURCE is one of:
-#   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too);
+#   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too), or, for
+#   SM8650 (OnePlus 12), the legacy ELF cards in modem_pr/so/<hwid>_<x>_<y>.mbn;
 #   a modem.img (unpacked with 7zz into ~/.cache/rfcard-studio/modem/);
 #   an OPLUS model such as PLR110 or CPH2747: its latest full OTA is looked up with oplus-ota
 #   (https://github.com/fishing-agents/oplus-ota; set OPLUS_OTA if it is not on PATH) and only the modem partition is
@@ -75,11 +76,22 @@ echo "checking $rf"
 status=0
 (cd "$repo" && RFCARD_VERIFY="$rf" RFCARD_VERIFY_BASES="$bases" RFCARD_VERIFY_OUT="$out" \
   ./gradlew -q :app:testDebugUnitTest --tests '*CardSetVerifyTest*' --rerun) >/dev/null 2>&1 || status=$?
-if [ -f "$out/summary.txt" ]; then cat "$out/summary.txt"; else
+if [ -f "$out/summary.txt" ] || [ -f "$out/legacy-summary.txt" ]; then
+  for f in summary.txt legacy-summary.txt; do [ -f "$out/$f" ] && cat "$out/$f"; done
+else
   echo "the check did not run; see app/build/reports/tests/testDebugUnitTest/index.html" >&2; exit 1
 fi
 
-if [ "$parity" != "none" ] && [ "$parity" != "0" ]; then
+# SM8650 legacy cards (modem_pr/so): rebuild the targeted reference and every single build legacy_lte_ca.py accepts.
+if [ -f "$out/legacy-report.tsv" ] && [ "$parity" != "none" ] && [ "$parity" != "0" ]; then
+  if [ -f "$tools/legacy_lte_ca.py" ]; then
+    python3 "$here/legacy_parity.py" "$out/legacy-report.tsv" "$rf" --tools "$tools" || status=1
+  else
+    echo "legacy_lte_ca.py not found at $tools; legacy parity skipped" >&2
+  fi
+fi
+
+if [ -f "$out/report.tsv" ] && [ "$parity" != "none" ] && [ "$parity" != "0" ]; then
   if [ -d "$tools" ]; then
     python3 "$here/python_parity.py" "$out/report.tsv" "$rf" --tools "$tools" --bases "$parity" || status=1
   else

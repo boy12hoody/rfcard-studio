@@ -116,10 +116,34 @@ object RfCardPhone {
         return cards.mapValues { (_, paths) -> if (paths.size == 1) paths[0] else pickVersion(paths.associateWith { read.getValue(it) }) }
     }
 
-    /** Reads the MBNs at [paths] (from [list]): path → bytes. Blocking; root. */
+    /**
+     * Where SM8650 (OnePlus 12) keeps its RF cards: ELF objects `<hwid>_<x>_<y>.mbn` ([RfCardLegacy]) that the modem
+     * fetches over TFTP as `/readonly/firmware/image/modem_pr/so/%lu_%lx_%lx.mbn`.
+     */
+    const val LEGACY_DIR = "/vendor/firmware_mnt/image/modem_pr/so"
+
+    /** Legacy card id ("511_0_0") → path from a listing, one path a line; only files in a folder named so. */
+    fun parseLegacyListing(text: String): Map<String, String> {
+        val out = sortedMapOf<String, String>()
+        for (line in text.lineSequence()) {
+            val path = line.trim()
+            if (path.substringBeforeLast('/', "").substringAfterLast('/') != "so") continue
+            val card = RfCardLegacy.cardOf(path) ?: continue
+            out.putIfAbsent(card, path)
+        }
+        return out
+    }
+
+    /** The phone's legacy RF cards (SM8650): card id → path; empty when it has none. Blocking; root. */
+    fun listLegacy(): Map<String, String> {
+        val script = "ls $LEGACY_DIR/*.mbn 2>/dev/null || find $FIRMWARE_ROOT -path '*/modem_pr/so/*.mbn' 2>/dev/null"
+        return parseLegacyListing(RootShell.run(script, 30_000).out)
+    }
+
+    /** Reads the MBNs at [paths] (from [list] or [listLegacy]): path → bytes. Blocking; root. */
     fun read(paths: Collection<String>): Map<String, ByteArray> {
         if (paths.isEmpty()) return emptyMap()
-        paths.forEach { require(cardOf(it) != null && '\'' !in it) { "not an RF card path: $it" } }
+        paths.forEach { require((cardOf(it) != null || RfCardLegacy.cardOf(it) != null) && '\'' !in it) { "not an RF card path: $it" } }
         val script = paths.joinToString("\n") { "echo \"$it \$(base64 -w0 '$it')\"" }
         val result = RootShell.run(script, 120_000)
         val read = parseDump(result.out)

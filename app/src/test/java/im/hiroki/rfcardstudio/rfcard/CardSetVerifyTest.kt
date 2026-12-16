@@ -23,6 +23,12 @@ import java.util.concurrent.Future
  * ([assertNoFailedEndc]), or when the merged build is rejected or holds fewer LTE or EN-DC combos than the best single
  * donor's. Every build goes to report.tsv with its EFS SHA-256, so tools/verify/python_parity.py can rebuild a sample
  * with res_twca_routes.py and compare.
+ *
+ * SM8650 firmware has no rf_config files: its cards are `modem_pr/so/<hwid>_<x>_<y>.mbn` ELF objects ([RfCardLegacy]).
+ * [everyLegacyCardAsTheBase] checks those the same way (every card as base, every other as donor alone, then all
+ * accepted donors merged; every combo the donor has, Lower MIMO on) and writes legacy-report.tsv with each output's
+ * SHA-256, for tools/verify/legacy_parity.py. A legacy build fails when it throws, when any of its checks fails, when
+ * it is rejected for anything but "nothing to build", or when the merged build holds fewer combos than the best single.
  */
 class CardSetVerifyTest {
 
@@ -72,6 +78,11 @@ class CardSetVerifyTest {
         val root = System.getenv("RFCARD_VERIFY").orEmpty().trim()
         assumeTrue("RFCARD_VERIFY is not set; the card set check skips", root.isNotEmpty())
         val files = File(root).walkTopDown().filter { it.isFile && it.name.startsWith("rf_config_") && it.name.endsWith(".mbn") }.toList()
+        // An SM8650 firmware has only legacy cards: everyLegacyCardAsTheBase checks those.
+        assumeTrue(
+            "no rf_config files, only modem_pr/so legacy cards",
+            files.isNotEmpty() || File(root).walkTopDown().none { it.isFile && it.parentFile?.name == "so" && RfCardLegacy.cardOf(it.name) != null },
+        )
         // A card in several versions (SM8975) is the one the app takes on a phone (RfCardPhone.pick).
         val byPath = files.filter { RfCardPhone.cardOf(it.name) != null }.associate { it.path to it.readBytes() }
         val picked = RfCardPhone.pick(byPath)
@@ -168,6 +179,81 @@ class CardSetVerifyTest {
             File(out, "summary.txt").writeText(summary)
             println(summary)
             assertTrue("${failures.size} failing build(s), see ${File(out, "summary.txt").absolutePath}", failures.isEmpty())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun everyLegacyCardAsTheBase() {
+        val root = System.getenv("RFCARD_VERIFY").orEmpty().trim()
+        assumeTrue("RFCARD_VERIFY is not set; the card set check skips", root.isNotEmpty())
+        val files = File(root).walkTopDown().filter { it.isFile && it.parentFile?.name == "so" && RfCardLegacy.cardOf(it.name) != null }
+            .associate { RfCardLegacy.cardOf(it.name)!! to it.readBytes() }.toSortedMap()
+        assumeTrue("no modem_pr/so/<hwid>_<x>_<y>.mbn under $root", files.isNotEmpty())
+        val bases = System.getenv("RFCARD_VERIFY_BASES").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            .ifEmpty { files.keys.toList() }
+        val out = File(System.getenv("RFCARD_VERIFY_OUT").orEmpty().ifEmpty { "build/cardset-verify" }).apply { mkdirs() }
+        val started = System.nanoTime()
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
+        try {
+            val parsed = files.mapValues { RfCardLegacy.Card(it.value) }
+            val noops = parsed.filter { (id, card) -> !card.rebuild(card.records, card.bgDescriptors).blob.contentEquals(files.getValue(id)) || !card.hashesValid() }.keys
+            val jobs = bases.map { base ->
+                pool.submit(Callable {
+                    val rows = mutableListOf<List<String>>()
+                    fun add(donor: String, build: RfCardLegacy.Build?, status: String, note: String) {
+                        rows += listOf(base, donor, status, build?.lteBefore?.toString().orEmpty(), build?.lteAfter?.toString().orEmpty(),
+                            build?.bgBefore?.toString().orEmpty(), build?.bgAfter?.toString().orEmpty(), build?.added?.toString().orEmpty(),
+                            build?.skipped?.toString().orEmpty(), build?.outputSha256.orEmpty(), note)
+                    }
+                    fun judge(donor: String, build: RfCardLegacy.Build) = when {
+                        build.accepted -> add(donor, build, "accepted", "")
+                        build.rejection == "nothing to build" -> add(donor, build, "nothing", build.rejectedDonors.values.joinToString())
+                        else -> add(donor, build, "FAIL", build.rejection ?: build.checks.filter { !it.passed }.joinToString { it.name + ": " + it.detail })
+                    }
+                    val singles = files.keys.filter { it != base }.associateWith { donor ->
+                        try {
+                            RfCardLegacy.merge(base, parsed.getValue(base), listOf(donor to parsed.getValue(donor)), null, true).also { judge(donor, it) }
+                        } catch (error: Exception) {
+                            add(donor, null, "FAIL", "${error.javaClass.simpleName}: ${error.message}"); null
+                        }
+                    }
+                    val ranked = singles.filterValues { it?.accepted == true }.entries
+                        .sortedWith(compareBy({ -it.value!!.added }, { it.value!!.bgAfter - it.value!!.bgBefore }, { it.key }))
+                    if (ranked.size >= 2) {
+                        try {
+                            val merged = RfCardLegacy.merge(base, parsed.getValue(base), ranked.map { it.key to parsed.getValue(it.key) }, null, true)
+                            if (merged.accepted && merged.lteAfter < ranked.first().value!!.lteAfter) add(RfCardLegacy.MERGED, merged, "FAIL", "merged LTE ${merged.lteAfter} < best single")
+                            else judge(RfCardLegacy.MERGED, merged)
+                        } catch (error: Exception) {
+                            add(RfCardLegacy.MERGED, null, "FAIL", "${error.javaClass.simpleName}: ${error.message}")
+                        }
+                    }
+                    rows
+                })
+            }
+            val rows = jobs.flatMap { it.get() }
+            val seconds = (System.nanoTime() - started) / 1e9
+            File(out, "legacy-report.tsv").writeText(
+                (listOf("base\tdonor\tstatus\tlte_before\tlte_after\tbg_before\tbg_after\tadded\tskipped\tsha256\tnote") +
+                    rows.map { r -> r.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') } }).joinToString("\n") + "\n",
+            )
+            val failures = rows.filter { it[2] == "FAIL" }
+            val summary = buildString {
+                appendLine("$root: ${files.size} legacy cards, ${bases.size} bases, ${rows.size} builds, ${failures.size} failures, no-op/hash failures ${noops.size}, %.1f s".format(seconds))
+                for (base in bases) {
+                    val mine = rows.filter { it[0] == base }
+                    val top = mine.firstOrNull { it[1] == RfCardLegacy.MERGED } ?: mine.filter { it[2] == "accepted" }.maxByOrNull { it[7].toInt() }
+                    appendLine("%-8s donors %2d/%2d  %s".format(base, mine.count { it[2] == "accepted" && it[1] != RfCardLegacy.MERGED }, files.size - 1,
+                        top?.let { "LTE ${it[3]}→${it[4]}  bg ${it[5]}→${it[6]}" + if (it[1] == RfCardLegacy.MERGED) " (merged)" else " (${it[1]})" } ?: "nothing to add"))
+                }
+                noops.forEach { appendLine("FAIL no-op or hashes: $it") }
+                failures.take(50).forEach { appendLine("FAIL base ${it[0]} donor ${it[1]}: ${it[10]}") }
+            }
+            File(out, "legacy-summary.txt").writeText(summary)
+            println(summary)
+            assertTrue("${failures.size} failing legacy build(s), see ${File(out, "legacy-summary.txt").absolutePath}", failures.isEmpty() && noops.isEmpty())
         } finally {
             pool.shutdownNow()
         }

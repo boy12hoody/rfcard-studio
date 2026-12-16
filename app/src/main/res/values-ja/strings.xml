@@ -118,4 +118,21 @@
     <string name="about_license">GNU GPL v3.0のフリーソフトウェアです。無保証です。モデムとの通信部分は、reyzzxx氏のEfiraをもとにしています。</string>
     <string name="about_source">ソースコード</string>
     <string name="about_language">言語を変更</string>
+    <string name="step_saving">保存しています…</string>
+    <string name="legacy_title">旧形式のRFカード（SM8650）</string>
+    <string name="legacy_note">この端末のRFカードはmodem_pr/soにあるELFファイルで、モデムは読み取り専用のファームウェア領域からTFTPで読み込みます。このアプリは変更したカードを作成・検証・保存できますが、端末に入れることはまだできません。変更したファイルをモデムが受け付けるか、どう読ませるかは確認されていません。</string>
+    <string name="legacy_base">端末のカード</string>
+    <string name="legacy_from_scan">%1$s（RFスキャンより）</string>
+    <string name="legacy_no_scan">RFスキャンからカードが分かりませんでした。この端末が使うカードを選んでください。</string>
+    <string name="legacy_build">作成して検証</string>
+    <string name="legacy_save">カードを保存</string>
+    <string name="legacy_counts">LTE CA %1$d → %2$d・ルート記述子 %3$d → %4$d</string>
+    <string name="legacy_donor">提供元：%1$s</string>
+    <string name="legacy_merged">%1$d枚を統合</string>
+    <string name="legacy_skipped">%1$d件を除外：このカードに必要なリソースがないか、形式が未解明です。</string>
+    <string name="legacy_checks">検証</string>
+    <string name="legacy_nothing">このカードで使える組み合わせを追加できるカードはありません。</string>
+    <string name="legacy_not_deployed">端末には書き込んでいません。ハッシュは再計算しましたが、署名は元のままです。</string>
+    <string name="legacy_saved">%1$s に保存しました</string>
+    <string name="legacy_sources">提供元</string>
 </resources>

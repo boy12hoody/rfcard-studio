@@ -59,4 +59,5 @@ internal fun stepText(step: Step): Int = when (step) {
     Step.WRITING -> R.string.step_writing
     Step.REMOVING -> R.string.step_removing
     Step.RESTARTING -> R.string.step_restarting
+    Step.SAVING -> R.string.step_saving
 }
