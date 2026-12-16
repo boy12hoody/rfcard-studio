@@ -24,8 +24,9 @@ import im.hiroki.rfcardstudio.rfcard.RfCardEndc.maxLayers
  * by band ([searchKey]), but for 38 SUL records (no route at all) and two of the OnePlus 16. So the modem looks a
  * configuration up by that key and takes the first row of the run that serves it ([foundRow]).
  *
- * A donor record the base lacks goes in when, for every band group with UL as PCell for which the donor has a serving
- * row, the first such row of the donor's run translates to the base card's resources and passes the base's checks
+ * A donor record the base lacks goes in when, for every band group with UL as PCell, the donor has a serving row (one
+ * record of OnePlus 16 card 0660, N1A + N78C with UL on both, has none with n1 as PCell, and is left out) and the first
+ * such row of the donor's run translates to the base card's resources and passes the base's checks
  * ([RfCardEndc.Translator]: receivers and RX PLLs, receive chains, LNA inputs, antenna switch states, stock path pairs,
  * two carriers of one band on the same receivers and PLL or none in common, contiguous carriers apart). The row goes
  * at the end of its run, after the base's own rows; a row with descriptors the base table holds is not added again.
@@ -325,7 +326,7 @@ object RfCardNrca {
             val hits = uls.mapNotNull { pcell ->
                 donorRuns[number to searchKey(bgs, pcell)]?.firstOrNull { rowServes(bgs, pcell, it.third) }?.let { pcell to it }
             }
-            if (hits.isEmpty()) {
+            if (hits.size != uls.size) {
                 drop("no donor route row serves it")
                 continue
             }
