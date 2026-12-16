@@ -51,7 +51,11 @@ the phone card's. The base card's records, rows and other fields are kept; new r
 mid/high bands at two. This is how B7 combos fit card 0542.
 
 **EN-DC combos** (on by default). Also adds the donor's EN-DC combos of the Taiwan bands, translated and checked the
-same way.
+same way. The modem matches an EN-DC record to its route row by the descriptors, so where the phone card already has a
+row for them (some cards route a combo they have no record for), the new record takes that row instead of a second
+one. Where the phone card has two rows for the same descriptors (they differ in byte 11 only, and no stock record
+uses such a pair), the record is left out instead. A phone card with no EN-DC combos of its own gets none, and a donor whose EN-DC step fails a check gives none;
+the LTE CA combos go in either way, and the settings say which EN-DC was left out.
 
 **UL CA.** A variant with UL on two bands has no row with that exact signature: in the donor's rows only one
 component has direction code 2 (the UL path); the other keeps code 0 but carries a UL bandwidth, and the donor keeps
@@ -123,6 +127,12 @@ leaves the modem up but without signal, and the modem still answers in that stat
 - Tried on one phone and one card only: OnePlus 13 (SM8750, OxygenOS 16.0.10.600), card 0542, with the files from donor
   0850 and from all donors merged (2026-12-16), both without trouble. Other phones, firmware builds and cards may
   behave differently.
+- Checked offline with `tools/verify-cards.sh`, without writing anything: OnePlus 15 (PLK110_17.0.2.301, SM8850,
+  61 cards, 3,721 builds) and OnePlus 15R / Ace 6T (PLR110_16.0.10.500, SM8850, 20 cards, 400 builds), each card in
+  turn as the phone's own, every other card as a donor, alone and merged. Every build passes the checks, and for every
+  base the merged and best single build equal the Python tools' byte for byte.
+- OnePlus 16 (SM8975, `MPSS.KI.1.0`) is not supported: its route descriptors are 10 bytes instead of 12, and its card
+  files carry a version (`rf_config_0601_0_0_0170.mbn`), some cards in two.
 - The phone only advertises the new combos. Whether the network actually schedules them has not been checked.
 - The donor's front end differs from the base card's; the route matching is a structural inference, and the meaning of
   the rest of each descriptor has not been confirmed.

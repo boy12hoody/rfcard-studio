@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import im.hiroki.rfcardstudio.BuildConfig
 import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
+import im.hiroki.rfcardstudio.rfcard.RfCardEndc
 import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
@@ -105,6 +106,15 @@ private fun Sources(choice: RfCardDonor.Choice, picked: RfCardDonor.Candidate, i
         }
         Quiet(lines.joinToString("\n"))
     } else picked.rffe?.let { Quiet(stringResource(R.string.source_match, it.exactDeviceMatches, it.scanDevices)) }
+    // A donor without EN-DC of its own is not worth a line; the base card without any, or a donor whose EN-DC step
+    // failed its checks, is.
+    val skipped = summary.endc?.skippedDonors.orEmpty()
+    val endcLines = buildList {
+        if (RfCardEndc.NO_ENDC in skipped.values) add(stringResource(R.string.endc_none))
+        skipped.filterValues { it != RfCardEndc.NO_ENDC && it != RfCardEndc.NO_DONOR_ENDC }.keys
+            .forEach { add(stringResource(R.string.endc_skipped, it)) }
+    }
+    if (endcLines.isNotEmpty()) Quiet(endcLines.joinToString("\n"))
     val left = picked.result.rejectedRecords.map { it.reason } + summary.endc?.dropped.orEmpty().map { it.reason }
     if (left.isNotEmpty()) {
         Text(stringResource(R.string.left_out), style = MaterialTheme.typography.titleSmall)

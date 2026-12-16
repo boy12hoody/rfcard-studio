@@ -30,6 +30,7 @@ class RfCardEndcTest {
 
     private fun build(donor: ByteArray, endc: Boolean = true) =
         RfCardGenerator.generate(fixture("mbn/rf_config_0542_0_0.mbn"), donor, all, ulCa = true, lowerMimo = true, endc = endc)
+            .also(::assertNoFailedEndc)
 
     private fun donor0550() = fixture("mbn/rf_config_0550_0_0.mbn")
     private fun donor0850() = fixture("mbn-all/rf_config_0850_0_0.mbn")
@@ -139,7 +140,7 @@ class RfCardEndcTest {
     private fun merged() = RfCardGenerator.generate(
         fixture("mbn/rf_config_0542_0_0.mbn"), mergeOrder.map { it to fixture("mbn-all/rf_config_${it}_0_0.mbn") },
         all, ulCa = true, lowerMimo = true, endc = true,
-    )
+    ).also(::assertNoFailedEndc)
 
     @Test
     fun allDonorsTogetherMatchPython() {
@@ -181,5 +182,41 @@ class RfCardEndcTest {
         // 0542 writes 1 on a class A UL and 3 on class C; 0552 and 0680 write 2 and 5, which are their own indexes.
         val used = rrcRecords(merged().raw!!).flatMap { components(it.bytes) }.filter { it.ulClass != 0 }.map { it.ulClass to it.qam }.toSet()
         assertEquals(setOf(1 to 1, 3 to 3), used)
+    }
+
+    // OnePlus 15R / Ace 6T (PLR110_16.0.10.500(CN01), SM8850): four of its cards in mbn-ace6t/. Expected hashes are
+    // res_twca_routes.py's (2026-12-16, after res_endc.py learned both cases), never this port's.
+    private fun ace6t(card: String): ByteArray {
+        val path = fixtures().resolve("mbn-ace6t/rf_config_${card}_0_0.mbn")
+        assumeTrue("mbn-ace6t fixtures are not there", Files.exists(path))
+        return Files.readAllBytes(path)
+    }
+
+    @Test
+    fun aBaseCardWithoutEndcStillGetsItsLteCombos() {
+        // Card 0350 has LTE CA but no EN-DC table at all. The EN-DC step leaves it alone instead of failing the build.
+        val result = RfCardGenerator.generate(ace6t("0350"), listOf("0351" to ace6t("0351")), all, ulCa = true, lowerMimo = true, endc = true)
+        assertNoFailedEndc(result)
+        assertTrue(result.rejections.toString(), result.accepted)
+        assertEquals(80, result.summary!!.lteAfter)
+        val endc = result.summary!!.endc!!
+        assertEquals(0, endc.endcBefore)
+        assertEquals(0, endc.endcAfter)
+        assertEquals(mapOf("0351" to RfCardEndc.NO_ENDC), endc.skippedDonors)
+        assertEquals("176caaeda2ff446c0609a3f20f83ade67933b43b56727641216d2b722f2a276c", sha256Hex(result.efsRes!!))
+    }
+
+    @Test
+    fun anEndcRecordTakesTheRowTheBaseAlreadyHasForItsDescriptors() {
+        // Card 0600 already routes B1 4Rx + n78 4Rx (row 12 of field 100) without a record for it; donor 0710 has the
+        // record. A second row for the same descriptors would make the modem's match ambiguous, so the record takes
+        // the base's row and the build goes through: 1620 → 1629 EN-DC.
+        val result = RfCardGenerator.generate(ace6t("0600"), ace6t("0710"), all, ulCa = true, lowerMimo = true, endc = true)
+        assertNoFailedEndc(result)
+        assertTrue(result.rejections.toString(), result.accepted)
+        val endc = result.summary!!.endc!!
+        assertEquals(1620, endc.endcBefore)
+        assertEquals(1629, endc.endcAfter)
+        assertEquals("4146b9999c461b458696dba5100181feda2d00dc04673244755c308cdcd6b3f0", sha256Hex(result.efsRes!!))
     }
 }

@@ -38,6 +38,21 @@ object RfCardDonor {
     const val MERGED = "merged"
 
     /**
+     * Accepted candidates in the order [choose] ranks and merges them (see the class). A candidate whose cmn did not
+     * parse ranks after every one that was compared and adds as much.
+     */
+    internal fun rank(accepted: List<Candidate>): List<Candidate> = accepted.sortedWith(
+        compareBy<Candidate>(
+            { -it.result.summary!!.targetRecords },
+            { -(it.rffe?.exactDeviceMatches ?: -1) },
+            { it.rffe?.missingIds ?: Int.MAX_VALUE },
+            { it.result.summary!!.descriptorsAppended },
+            { it.result.summary!!.mappingsAppended },
+            { it.card },
+        ),
+    )
+
+    /**
      * Builds [base] with each candidate (card id → MBN bytes, the base's own card left out) and ranks the accepted
      * ones as the class says. [scan] is `/rfc/rffe_scan/rffe_scan.dat`, or null when it could not be read
      * ([scanError] then says why).
@@ -78,17 +93,7 @@ object RfCardDonor {
             }
             Candidate(card, result, rffe, problem)
         }
-        // A candidate whose cmn did not parse ranks after every one that was compared and adds as much.
-        val accepted = tried.filter { it.result.accepted }.sortedWith(
-            compareBy<Candidate>(
-                { -it.result.summary!!.targetRecords },
-                { -(it.rffe?.exactDeviceMatches ?: -1) },
-                { it.rffe?.missingIds ?: Int.MAX_VALUE },
-                { it.result.summary!!.descriptorsAppended },
-                { it.result.summary!!.mappingsAppended },
-                { it.card },
-            ),
-        )
+        val accepted = rank(tried.filter { it.result.accepted })
         val order = accepted
         val merged = if (order.size < 2) null else {
             val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc)

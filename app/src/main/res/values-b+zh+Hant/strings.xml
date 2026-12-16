@@ -59,6 +59,8 @@
     <string name="sources_all">全部合併</string>
     <string name="source_gave">%1$s：LTE CA +%2$d、EN-DC +%3$d</string>
     <string name="source_match">這支手機的 %2$d 顆 RF 前端晶片，有 %1$d 顆跟這張卡相同。</string>
+    <string name="endc_none">手機原本的卡沒有 EN-DC 組合，所以不加 EN-DC。</string>
+    <string name="endc_skipped">%1$s 的 EN-DC 組合沒通過檢查，沒有加入。</string>
     <string name="left_out">略過的變體</string>
     <string name="left_out_line">%1$d 筆：%2$s</string>
     <string name="left_no_path">這支手機沒有對應的收發路徑</string>

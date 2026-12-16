@@ -238,25 +238,20 @@ class ResourceTranslator(
      * the last component varies fastest; a later combination wins only when strictly better.
      */
     private fun search(bands: List<Int>, options: List<List<Option>>): Pair<IntArray, List<Option>>? {
-        val pairs = ArrayList<Pair<Int, Int>>()
-        for (i in bands.indices) for (j in i + 1 until bands.size) if (bands[i] != bands[j]) pairs.add(i to j)
+        val n = options.size
+        // The most score the components from depth d on can still add.
+        val maxScore = IntArray(n + 1)
+        for (d in n - 1 downTo 0) maxScore[d] = maxScore[d + 1] + (options[d].maxOfOrNull { it.score } ?: 0)
         var bestRank: IntArray? = null
         var best: List<Option>? = null
-        val chosen = arrayOfNulls<Option>(options.size)
-        fun visit(depth: Int) {
-            if (depth == options.size) {
-                var unseen = 0
-                var unseenMid = 0
-                for ((i, j) in pairs) {
-                    val left = chosen[i]!!
-                    val right = chosen[j]!!
-                    if (left.paths.any { it in right.paths } || left.inputs.any { it in right.inputs }) return
-                    var count = 0
-                    for (p in left.paths) for (q in right.paths) if (pairKey(p, q) !in stockPairs) count++
-                    unseen += count
-                    if (bands[i] !in LOW_BANDS && bands[j] !in LOW_BANDS) unseenMid += count
-                }
-                val rank = intArrayOf(-unseenMid, -(unseen + chosen.sumOf { it!!.mismatches }), chosen.sumOf { it!!.score })
+        val chosen = arrayOfNulls<Option>(n)
+        // Depth first in the same order as itertools.product. A pick that clashes with an earlier one is not followed:
+        // every combination below it would be refused. Unseen pairs and mismatches only grow with depth, so when even
+        // the best a branch could still reach is not strictly better than the best so far, nothing below it can win
+        // either (a later combination wins only when strictly better). The result is the full search's, faster.
+        fun visit(depth: Int, unseenMid: Int, unseen: Int, mismatches: Int, score: Int) {
+            if (depth == n) {
+                val rank = intArrayOf(-unseenMid, -(unseen + mismatches), score)
                 if (bestRank == null || compareRanks(rank, bestRank!!) > 0) {
                     bestRank = rank
                     best = chosen.map { it!! }
@@ -264,11 +259,33 @@ class ResourceTranslator(
                 return
             }
             for (option in options[depth]) {
+                var addMid = 0
+                var add = 0
+                var clash = false
+                for (i in 0 until depth) {
+                    if (bands[i] == bands[depth]) continue
+                    val left = chosen[i]!!
+                    if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs }) {
+                        clash = true
+                        break
+                    }
+                    var count = 0
+                    for (p in left.paths) for (q in option.paths) if (pairKey(p, q) !in stockPairs) count++
+                    add += count
+                    if (bands[i] !in LOW_BANDS && bands[depth] !in LOW_BANDS) addMid += count
+                }
+                if (clash) continue
+                val mid = unseenMid + addMid
+                val all = unseen + add
+                val mis = mismatches + option.mismatches
+                val sc = score + option.score
+                val bound = bestRank
+                if (bound != null && compareRanks(intArrayOf(-mid, -(all + mis), sc + maxScore[depth + 1]), bound) <= 0) continue
                 chosen[depth] = option
-                visit(depth + 1)
+                visit(depth + 1, mid, all, mis, sc)
             }
         }
-        visit(0)
+        visit(0, 0, 0, 0, 0)
         return bestRank?.let { it to best!! }
     }
 

@@ -528,22 +528,21 @@ object RfCardGenerator {
         if (endc) {
             val reports = ArrayList<Pair<String, RfCardEndc.Summary>>()
             val skipped = LinkedHashMap<String, String>()
-            for ((position, donor) in donorCards.withIndex()) {
+            for (donor in donorCards) {
+                // A donor whose EN-DC step fails leaves only its EN-DC combos out: outRaw stays as it was before it.
                 val built = try {
                     RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), lower = lowerMimo)
                 } catch (error: IllegalArgumentException) {
-                    if (position == 0) return rejected(targets, listOf("EN-DC: ${error.message}"))
                     skipped[donor.card] = error.message.orEmpty()
                     continue
                 } catch (error: IllegalStateException) {
-                    if (position == 0) throw error
                     skipped[donor.card] = error.message.orEmpty()
                     continue
                 }
                 outRaw = built.first
                 reports.add(donor.card to built.second)
             }
-            endcSummary = RfCardEndc.mergeSummaries(reports, skipped)
+            endcSummary = RfCardEndc.mergeSummaries(reports, skipped, RfCardEndc.endcCount(base.raw))
             check(rrcRecords(outRaw) == records) { "EN-DC step changed the LTE records" }
             outDat = RfCardMbn.buildDat(outRaw, base.dat[1].toInt() and 0xFF)
             val outSegment = RfCardMbn.rebuildSegment(base.parsed, mapOf(baseResPath to outDat))

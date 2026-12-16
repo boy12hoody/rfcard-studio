@@ -60,6 +60,8 @@
     <string name="sources_all">All</string>
     <string name="source_gave">%1$s: LTE CA +%2$d, EN-DC +%3$d</string>
     <string name="source_match">%1$d of this phone’s %2$d RF front-end chips match this card.</string>
+    <string name="endc_none">The phone’s own card has no EN-DC combos, so none are added.</string>
+    <string name="endc_skipped">EN-DC combos from %1$s are left out: they did not pass the checks.</string>
     <string name="left_out">Variants left out</string>
     <string name="left_out_line">%1$d × %2$s</string>
     <string name="left_no_path">this phone has no such receive or transmit path</string>

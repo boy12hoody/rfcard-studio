@@ -59,6 +59,8 @@
     <string name="sources_all">すべて</string>
     <string name="source_gave">%1$s：LTE CA +%2$d、EN-DC +%3$d</string>
     <string name="source_match">この端末のRFフロントエンドチップ%2$d個のうち、%1$d個がこのカードと一致します。</string>
+    <string name="endc_none">端末の元のカードにEN-DCの組み合わせがないため、EN-DCは追加しません。</string>
+    <string name="endc_skipped">%1$s のEN-DCの組み合わせはチェックを通らなかったため、追加していません。</string>
     <string name="left_out">除外したバリエーション</string>
     <string name="left_out_line">%1$d件：%2$s</string>
     <string name="left_no_path">この端末に対応する送受信経路がない</string>

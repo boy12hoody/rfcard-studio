@@ -28,8 +28,8 @@ android {
         applicationId = "im.hiroki.rfcardstudio"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "COMMIT", "\"${git("rev-parse", "--short=8", "HEAD") ?: "unknown"}\"")
     }
 
@@ -107,4 +107,6 @@ dependencies {
 // RFCARD_FIXTURES names and skip when it is not set.
 tasks.withType<Test>().configureEach {
     systemProperty("RFCARD_FIXTURES", System.getenv("RFCARD_FIXTURES").orEmpty())
+    // CardSetVerifyTest builds a whole firmware's cards on every core at once.
+    maxHeapSize = "4g"
 }

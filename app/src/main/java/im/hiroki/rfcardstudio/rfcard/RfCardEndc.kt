@@ -656,16 +656,18 @@ object RfCardEndc {
         val mappingsAfter: Int = 0,
         /** Donor → records it added, in a merged build. */
         val addedByDonor: Map<String, Int> = emptyMap(),
-        /** Donor → why its EN-DC combos were left out of a merged build. */
+        /** Donor → why its EN-DC combos were left out ([NO_ENDC] when the base card has none to extend). */
         val skippedDonors: Map<String, String> = emptyMap(),
     )
 
     /**
      * [add]'s reports of several donors, in the order they ran, as one (res_endc.py merge_endc_reports); a single one
      * is returned as it is. A record left out with one donor counts once, and not at all when another donor gave it.
+     * [skipped] holds the donors whose EN-DC step failed; when none ran, [endcBefore] is the base card's count.
      */
-    fun mergeSummaries(reports: List<Pair<String, Summary>>, skipped: Map<String, String> = emptyMap()): Summary {
+    fun mergeSummaries(reports: List<Pair<String, Summary>>, skipped: Map<String, String> = emptyMap(), endcBefore: Int = 0): Summary {
         if (reports.size == 1 && skipped.isEmpty()) return reports[0].second
+        if (reports.isEmpty()) return Summary(endcBefore, 0, endcBefore, 0, emptyMap(), emptyList(), skippedDonors = skipped)
         val first = reports.first().second
         val last = reports.lastOrNull { it.second.endcAdded > 0 }?.second ?: first
         val targets = LinkedHashMap<String, MutableList<Variant>>()
@@ -703,6 +705,17 @@ object RfCardEndc {
 
     private const val ALREADY_THERE = "lowered to a sub-variant that is already there"
 
+    /** res_endc.py NO_ENDC / NO_DONOR_ENDC: [add]'s refusal when a card has no EN-DC table at all. */
+    const val NO_ENDC = "the base card has no EN-DC combos"
+    const val NO_DONOR_ENDC = "the donor card has no EN-DC combos"
+
+    /** res_endc.py has_endc: whether a RES has an EN-DC table (RRC field 7.9); some cards have LTE CA but no EN-DC. */
+    fun hasEndc(raw: ByteArray): Boolean = protobufFields(field(protobufFields(raw), 7).valueBytes).any { it.number == 9 }
+
+    /** res_endc.py endc_count: the EN-DC records of a RES, 0 for a card without an EN-DC table. */
+    fun endcCount(raw: ByteArray): Int =
+        protobufFields(field(protobufFields(raw), 7).valueBytes).firstOrNull { it.number == 9 }?.valueVarint?.toInt() ?: 0
+
     private class Planned(
         val target: String,
         val donorRecordIndex: Int,
@@ -711,20 +724,21 @@ object RfCardEndc {
         val donorRow: Int,
         val descriptors: List<ByteKey>,
         val techs: List<Int>,
-        val resources: List<List<Int>>,
+        var resources: List<List<Int>>,
         val terminator: Int,
         val bgs: List<ByteKey>,
         val prop: ByteKey,
         val loweredBands: List<Int>,
     ) {
-        lateinit var row: List<Int>
+        var row: List<Int>? = null
         var finalRow = -1
     }
 
     /**
      * The RES [raw] (the base card, possibly with LTE combos added) with the donor's EN-DC combos of the given bands
      * that the base lacks (res_endc.py add_endc). [stockRaw] is the base card as shipped. Throws
-     * [IllegalArgumentException] on a card it cannot read and [IllegalStateException] when its own checks fail.
+     * [IllegalArgumentException] on a card it cannot read ([NO_ENDC] / [NO_DONOR_ENDC] when either has no EN-DC table:
+     * nothing is added to a card that has none) and [IllegalStateException] when its own checks fail.
      */
     fun add(
         raw: ByteArray,
@@ -735,6 +749,8 @@ object RfCardEndc {
         nrBands: List<Int> = DEFAULT_NR_BANDS,
         lower: Boolean = false,
     ): Pair<ByteArray, Summary> {
+        if (!hasEndc(raw)) throw IllegalArgumentException(NO_ENDC)
+        if (!hasEndc(donorRaw)) throw IllegalArgumentException(NO_DONOR_ENDC)
         val card = Card(raw)
         val stock = Card(stockRaw)
         val donor = Card(donorRaw)
@@ -849,8 +865,51 @@ object RfCardEndc {
                 (table.size - 1).also { lookup[item] = it }
             }
 
+        // The modem matches an EN-DC record to its route row by the descriptors, so a second row with the same ones
+        // would make that match ambiguous. When the base card already has a row for them, or an earlier record here
+        // added one, the record takes that row, as an LTE donor's does (the first one's row stays).
+        // Some cards hold two rows with the same descriptors but for byte 11; no stock record uses such a pair (one in
+        // some 37,000 on the OnePlus 15 and 15R), so a record for those descriptors is left out rather than made ambiguous.
+        val routeBySig = HashMap<Pair<Int, List<List<Int>>>, List<Int>>()
+        val sigCount = HashMap<Pair<Int, List<List<Int>>>, Int>()
+        val rowResources = HashMap<List<Int>, List<List<Int>>?>()
+        for (number in ENDC_FIELDS) {
+            for (row in card.rows[number] ?: emptyList()) {
+                val comps = card.components(row)
+                val key = number to sortedSignature(comps.map { descriptorSignature(it.descriptor) })
+                routeBySig.putIfAbsent(key, row)
+                sigCount[key] = (sigCount[key] ?: 0) + 1
+                if (row !in rowResources) rowResources[row] = if (comps.any { it.contiguous }) null else comps.map { it.resources[0] }
+            }
+        }
+        val kept = ArrayList<Planned>()
+        for (plan in planned) {
+            val key = plan.field to sortedSignature(plan.descriptors.map(::descriptorSignature))
+            val count = sigCount[key] ?: 0
+            if (count > 1) {
+                dropped.add(Dropped(plan.target, plan.donorRecordIndex, plan.expression, "the base card has $count route rows for these descriptors"))
+                continue
+            }
+            val existing = routeBySig[key]
+            if (existing != null) {
+                val resources = rowResources[existing]
+                if (resources == null) {
+                    dropped.add(Dropped(plan.target, plan.donorRecordIndex, plan.expression, "the base card routes these descriptors as contiguous NR"))
+                    continue
+                }
+                plan.row = existing
+                plan.resources = resources
+            }
+            kept.add(plan)
+        }
+        planned.retainAll(kept.toSet())
+        if (planned.isEmpty()) {
+            return raw to Summary(rrc.refs.size, 0, rrc.refs.size, 0, emptyMap(), dropped)
+        }
+
         val appended = LinkedHashMap<Int, MutableList<List<Int>>>()
         for (plan in planned) {
+            if (plan.row != null) continue
             val routeIds = plan.descriptors.indices.map { i ->
                 val d = plan.descriptors[i]
                 val values = plan.resources[i]
@@ -862,10 +921,10 @@ object RfCardEndc {
             }
             val row = routeIds + plan.terminator
             plan.row = row
-            val list = appended.getOrPut(plan.field) { mutableListOf() }
-            if (row !in list && row !in (card.rows[plan.field] ?: emptyList())) list.add(row)
+            appended.getOrPut(plan.field) { mutableListOf() }.add(row)
+            routeBySig[plan.field to sortedSignature(plan.descriptors.map(::descriptorSignature))] = row
+            rowResources[row] = plan.resources
         }
-        appended.entries.removeIf { it.value.isEmpty() }
 
         val finalRows = LinkedHashMap<Int, List<List<Int>>>()
         card.rows.forEach { (number, table) -> finalRows[number] = table }
@@ -986,12 +1045,13 @@ object RfCardEndc {
         }
         for (plan in planned) {
             val table = checkCard.rows.getValue(plan.field)
-            val at = table.indexOf(plan.row)
+            val row = plan.row!!
+            val at = table.indexOf(row)
             val keys = table.map { rowKey(it, checkCard.descriptors, checkCard.mappings) }
             var position = lowerBound(keys, keys[at])
             while (position < keys.size && keys[position] == keys[at] && position != at) position++
             check(position == at) { "EN-DC row of ${plan.target} would not be found by the modem's search" }
-            check(checkCard.components(plan.row).map { it.resources[0] } == plan.resources) { "EN-DC route mismatch for ${plan.target}" }
+            check(checkCard.components(row).map { it.resources[0] } == plan.resources) { "EN-DC route mismatch for ${plan.target}" }
             plan.finalRow = at
         }
 

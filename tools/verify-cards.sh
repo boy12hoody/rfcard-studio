@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Checks the generator on every RF card of a firmware (CardSetVerifyTest), then rebuilds a sample with the Python
+# tools to compare (tools/verify/python_parity.py). Nothing is written to a phone.
+#
+#   tools/verify-cards.sh SOURCE [--bases 0305,0350] [--parity N|all|none] [--tools DIR]
+#
+# SOURCE is one of:
+#   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too);
+#   a modem.img (unpacked with 7zz into ~/.cache/rfcard-studio/modem/);
+#   an OPLUS model such as PLR110 or CPH2747: its latest full OTA is looked up with oplus-ota
+#   (https://github.com/fishing-agents/oplus-ota; set OPLUS_OTA if it is not on PATH) and only the modem partition is
+#   fetched, with HTTP range requests, into ~/.cache/rfcard-studio/firmware/MODEL/OTA_VERSION/.
+#
+# --bases limits the phone cards checked (default: every card). --parity N rebuilds the merged and best single build
+# of N bases spread by card size with res_twca_routes.py (default 4; "all" for every base, "none" to skip); --tools
+# names qcom-rfcard-efs-override/tools (default ~/GitHub/qcom-rfcard-efs-override/tools).
+# The report goes to app/build/cardset-verify/NAME/ (summary.txt, report.tsv).
+set -euo pipefail
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+here="$repo/tools/verify"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/rfcard-studio"
+bases="" parity="4" tools="$HOME/GitHub/qcom-rfcard-efs-override/tools"
+
+[ $# -ge 1 ] || { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+source="$1"; shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --bases) bases="$2"; shift 2 ;;
+    --parity) parity="$2"; shift 2 ;;
+    --tools) tools="$2"; shift 2 ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
+
+unpack() { # modem.img -> folder
+  local img="$1" dir="$2"
+  if [ ! -d "$dir/image" ]; then
+    mkdir -p "$dir"
+    7zz x -y -o"$dir" "$img" >/dev/null
+  fi
+}
+
+if [ -d "$source" ]; then
+  rf="$(cd "$source" && pwd)"; name="$(basename "$rf")"
+elif [ -f "$source" ]; then
+  sha="$(shasum -a 256 "$source" | cut -c1-12)"
+  rf="$cache/modem/$sha"; name="modem-$sha"
+  unpack "$source" "$rf"
+else
+  model="$source"; ota="${OPLUS_OTA:-oplus-ota}"
+  command -v "$ota" >/dev/null || { echo "oplus-ota not found: set OPLUS_OTA or install it (pipx install oplus-ota)" >&2; exit 1; }
+  info="$("$ota" query "$model" --json)"
+  json="${info#*\{}"; json="{$json"
+  version="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["version"])')"
+  otaver="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["ota_version"])')"
+  url="$(printf '%s' "$json" | python3 -c 'import json,sys; j=json.load(sys.stdin); print(j["url"])')"
+  dir="$cache/firmware/$model/$otaver"
+  echo "$model: $version ($otaver)"
+  if [ ! -f "$dir/modem.img" ]; then
+    mkdir -p "$dir"
+    python3 -I "$here/remote_payload.py" "$url" extract modem -o "$dir"
+  fi
+  rf="$dir/modem"; name="$model-$version"
+  unpack "$dir/modem.img" "$rf"
+fi
+
+out="$repo/app/build/cardset-verify/$name"
+rm -rf "$out"
+echo "checking $rf"
+status=0
+(cd "$repo" && RFCARD_VERIFY="$rf" RFCARD_VERIFY_BASES="$bases" RFCARD_VERIFY_OUT="$out" \
+  ./gradlew -q :app:testDebugUnitTest --tests '*CardSetVerifyTest*' --rerun) >/dev/null 2>&1 || status=$?
+if [ -f "$out/summary.txt" ]; then cat "$out/summary.txt"; else
+  echo "the check did not run; see app/build/reports/tests/testDebugUnitTest/index.html" >&2; exit 1
+fi
+
+if [ "$parity" != "none" ] && [ "$parity" != "0" ]; then
+  if [ -d "$tools" ]; then
+    python3 "$here/python_parity.py" "$out/report.tsv" "$rf" --tools "$tools" --bases "$parity" || status=1
+  else
+    echo "Python tools not found at $tools; parity skipped" >&2
+  fi
+fi
+exit $status

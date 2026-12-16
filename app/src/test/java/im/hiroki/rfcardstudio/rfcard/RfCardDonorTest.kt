@@ -79,6 +79,30 @@ class RfCardDonorTest {
     }
 
     @Test
+    fun allAcceptedDonorsAreMergedStartingWithTheOneThatBuildsMost() {
+        // The view's defaults. 0850 builds most (40 sub-variants against 28 for 0552), so it is the best single donor
+        // and the merge starts with it; the merged build is the one that ran on the phone (2026-12-16).
+        val root = fixtures()
+        val folder = root.resolve("mbn-all")
+        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
+            .toMap()
+        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
+        val choice = RfCardDonor.choose(
+            "0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan, ulCa = true, lowerMimo = true, endc = true,
+        )
+        assertEquals("0850", choice.best!!.card)
+        val merged = choice.merged!!
+        assertEquals(RfCardDonor.MERGED, merged.card)
+        assertEquals(listOf("0850", "0851", "0852", "0552", "0550", "0551", "0682", "0680", "0681"), merged.result.summary!!.addedByDonor.keys.toList())
+        // The merge goes in the ranked order, so the best single donor leads it.
+        assertEquals(choice.ranked.filter { it.result.accepted }.map { it.card }, merged.result.summary!!.addedByDonor.keys.toList())
+        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")), merged.result.efsRes!!)
+        // All 42 other cards as donors, alone and merged: no EN-DC step fails its own checks.
+        (choice.ranked + merged).forEach { assertNoFailedEndc(it.result) }
+    }
+
+    @Test
     fun withB28AndUlCaThePhonesScanStillGives0552() {
         // The view's defaults (the six plus the B28 combos, UL CA on). 0552 still has the best RFFE match, and its
         // build is res_twca_routes.py --ul-ca's, the same file as with 0550 (EFS layout SHA-256 from the Python run).

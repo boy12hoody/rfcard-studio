@@ -59,6 +59,8 @@
     <string name="sources_all">全部合并</string>
     <string name="source_gave">%1$s：LTE CA +%2$d、EN-DC +%3$d</string>
     <string name="source_match">这部手机的 %2$d 颗射频前端芯片，有 %1$d 颗跟这张卡相同。</string>
+    <string name="endc_none">手机原本的卡没有 EN-DC 组合，所以不加 EN-DC。</string>
+    <string name="endc_skipped">%1$s 的 EN-DC 组合没通过检查，没有加入。</string>
     <string name="left_out">略过的变体</string>
     <string name="left_out_line">%1$d 条：%2$s</string>
     <string name="left_no_path">这部手机没有对应的收发路径</string>

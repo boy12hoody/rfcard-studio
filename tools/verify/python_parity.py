@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Rebuild a sample of CardSetVerifyTest's builds with the Python tools and compare the EFS files.
+
+  python_parity.py REPORT_TSV RF_DIR [--tools DIR] [--bases N | --bases 0305,0350 | --bases all] [--singles]
+
+For each chosen base it rebuilds the merged build (in the order the report gives) and the best single donor's build
+with res_twca_routes.py (qcom-rfcard-efs-override, --tools, default ~/GitHub/qcom-rfcard-efs-override/tools) and
+checks that the EFS SHA-256 matches the app's. --bases N (default 6) takes N bases spread from the smallest to the
+largest card; --singles adds every accepted single donor of those bases. Python builds of the big cards take minutes,
+which is why this is a sample and the app's own check (CardSetVerifyTest) covers every pair.
+"""
+import argparse
+import concurrent.futures as cf
+import csv
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TARGETS = ["8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "8A-3C-1A",
+           "28A-7A-3A", "28A-7A-1A", "28A-3A-1A", "28A-7A", "28A-3A", "28A-1A"]
+FLAGS = ["--ul-ca", "--lower-mimo", "--endc"]
+
+
+def python_build(tools, rf, base, donors, work):
+    out = Path(work) / f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}"
+    path = lambda c: str(next(Path(rf).rglob(f"rf_config_{c}_0_0.mbn")))
+    cmd = [sys.executable, str(Path(tools) / "res_twca_routes.py"), path(base), *map(path, donors),
+           "--output-dir", str(out), "--targets", *TARGETS, *FLAGS]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    summary = out / "summary.json"
+    if r.returncode or not summary.is_file():
+        return None, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+    return json.loads(summary.read_text())["efs_sha256"], None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("report")
+    ap.add_argument("rf")
+    ap.add_argument("--tools", default=str(Path.home() / "GitHub/qcom-rfcard-efs-override/tools"))
+    ap.add_argument("--bases", default="6")
+    ap.add_argument("--singles", action="store_true")
+    args = ap.parse_args()
+
+    rows = list(csv.DictReader(open(args.report), delimiter="\t"))
+    by_base = {}
+    for r in rows:
+        by_base.setdefault(r["base"], []).append(r)
+    if args.bases == "all":
+        bases = sorted(by_base)
+    elif args.bases.isdigit():
+        size = lambda b: int(next((r["lte_before"] for r in by_base[b] if r["lte_before"]), 0))
+        ordered = sorted((b for b in by_base if any(r["status"] == "accepted" for r in by_base[b])), key=size)
+        n = min(int(args.bases), len(ordered))
+        bases = sorted({ordered[round(i * (len(ordered) - 1) / max(n - 1, 1))] for i in range(n)})
+    else:
+        bases = args.bases.split(",")
+
+    jobs = []
+    for b in bases:
+        mine = by_base[b]
+        merged = next((r for r in mine if r["donor"] == "merged" and r["status"] == "accepted"), None)
+        if merged:
+            jobs.append((b, merged["note"].removeprefix("order ").split(","), merged["efs_sha256"], "merged"))
+        singles = sorted((r for r in mine if r["status"] == "accepted" and r["donor"] != "merged"), key=lambda r: int(r["rank"]))
+        for r in singles if args.singles else singles[:1]:
+            jobs.append((b, [r["donor"]], r["efs_sha256"], f"single {r['donor']} (rank {r['rank']})"))
+    print(f"{len(jobs)} Python builds for bases {', '.join(bases)}", flush=True)
+
+    same = diff = 0
+    with tempfile.TemporaryDirectory() as work, cf.ProcessPoolExecutor(os.cpu_count()) as pool:
+        futs = {pool.submit(python_build, args.tools, args.rf, b, donors, work): (b, what, sha) for b, donors, sha, what in jobs}
+        for fut in cf.as_completed(futs):
+            b, what, sha = futs[fut]
+            py, error = fut.result()
+            if py == sha:
+                same += 1
+            else:
+                diff += 1
+                print(f"DIFF base {b} {what}: app {sha[:16]} python {py[:16] if py else error}", flush=True)
+    print(f"parity: {same} same, {diff} different")
+    sys.exit(1 if diff else 0)
+
+
+if __name__ == "__main__":
+    main()

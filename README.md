@@ -14,9 +14,23 @@ modem looks first. The modem's own file is never touched: remove the override an
 On a OnePlus 13 (card 0542) that is 132 → 186 LTE CA and 64 → 238 EN-DC combos.
 
 > [!WARNING]
-> Tried on one phone only: a OnePlus 13 with RF card 0542. A bad override can leave the phone without signal until
+> Written to one phone only: a OnePlus 13 with RF card 0542. A bad override can leave the phone without signal until
 > you remove it, which works from the app without signal. Let the app back up the modem partitions first. Whether a
 > network uses the added combos is up to the carrier.
+
+## Phones
+
+| Phone | Chip | Status |
+|---|---|---|
+| OnePlus 13 | SM8750 | Written and running on the phone (card 0542): 132 → 186 LTE CA, 64 → 238 EN-DC |
+| OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 203 LTE CA, 76 → 222 EN-DC |
+| OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
+| OnePlus 16 (PYB110) | SM8975 | Not supported: its RF cards use a new format |
+
+Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500), each
+card in turn as the phone's own and every other card as a source, alone and merged. Every build passes the app's
+checks, and the app's files are byte for byte those of the Python tools. Nothing was written to a phone, so whether
+the modem there takes the files is not known yet.
 
 ## Using it
 
@@ -51,6 +65,7 @@ JDK 21, the Android SDK with platform 37, and the NDK.
 ```bash
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/
 ./gradlew testDebugUnitTest   # RFCARD_FIXTURES=<folder> adds the tests against real cards
+tools/verify-cards.sh PLR110  # every RF card of a firmware as the phone's own, plus a Python sample; see the script
 cd helper && cc -I test/host -DNO_LIBDIAG -o /tmp/helper_test test/helper_test.c && /tmp/helper_test
 ```
 
