@@ -380,6 +380,14 @@ object RfCardEndc {
     }
 
     /** res_endc.py EndcTranslator. */
+    /**
+     * Translators kept across [add] calls on one base card (as shipped) and one cmn, by donor card: a donor's routes
+     * translate the same in its single build and in the merged one. Each one is used by one call at a time.
+     */
+    class Translators {
+        internal val byDonor = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    }
+
     private class Translator(val stock: Card, donor: Card, cmnRaw: ByteArray) {
         val cmn = cmnPaths(cmnRaw)
         val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
@@ -389,6 +397,10 @@ object RfCardEndc {
         val rxSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val txSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val candidates = HashMap<List<Int>, List<Int>>()
+        private val plans = HashMap<Pair<List<Int>, Boolean>, Triple<List<List<Int>>?, List<Int>, String?>>()
+
+        /** [plan] of a donor row (table, row index), kept: it depends on nothing but the two cards and the cmn. */
+        fun planRow(row: List<Int>, comps: List<Comp>, lower: Boolean) = plans.getOrPut(row to lower) { plan(comps, lower) }
 
         init {
             for ((fields, weight) in listOf(ENDC_FIELDS to ENDC_VOTE_WEIGHT, LTE_FIELDS to 1, NRCA_FIELDS to 1)) {
@@ -768,6 +780,8 @@ object RfCardEndc {
         lteBands: List<Int>? = DEFAULT_LTE_BANDS,
         nrBands: List<Int>? = DEFAULT_NR_BANDS,
         lower: Boolean = false,
+        translators: Translators? = null,
+        donorCard: String = "",
     ): Pair<ByteArray, Summary> {
         if (!hasEndc(raw)) throw IllegalArgumentException(NO_ENDC)
         if (!hasEndc(donorRaw)) throw IllegalArgumentException(NO_DONOR_ENDC)
@@ -777,7 +791,8 @@ object RfCardEndc {
         val rrcRaw = field(protobufFields(raw), 7).valueBytes
         val rrc = Rrc(rrcRaw)
         val donorRrc = Rrc(field(protobufFields(donorRaw), 7).valueBytes)
-        val translator = Translator(stock, donor, cmnRaw)
+        val translator = if (translators == null || donorCard.isEmpty()) Translator(stock, donor, cmnRaw)
+        else translators.byDonor.getOrPut(donorCard) { Translator(stock, donor, cmnRaw) } as Translator
 
         val baseRecords = rrc.refs.indices.map { rrc.record(it) }
         // With several donors, [raw] already has what the earlier ones added: those records are skipped one by one,
@@ -823,7 +838,7 @@ object RfCardEndc {
             }
             val donorRow = donor.rows.getValue(number!!)[hits[0]]
             val comps = donor.components(donorRow)
-            val (resources, lowered, reason) = translator.plan(comps, lower)
+            val (resources, lowered, reason) = translator.planRow(listOf(number, hits[0]), comps, lower)
             if (resources == null) {
                 drop(reason!!)
                 continue
@@ -998,11 +1013,13 @@ object RfCardEndc {
         val segments = LinkedHashMap<Int, MutableList<List<Int>>>()
         rrc.segments.forEach { (n, t) -> segments[n] = t.toMutableList() }
         val refs = rrc.refs.toMutableList()
-        val baseBgs = bgList.take(rrc.bgCount)
+        // (tech, band) → the base's band groups of it, in order.
+        val baseBgs = HashMap<Pair<Int, Int>, MutableList<ByteKey>>()
+        bgList.take(rrc.bgCount).forEach { baseBgs.getOrPut(bgGet(it, "tech") to bgGet(it, "band")) { mutableListOf() }.add(it) }
         for (plan in planned) {
             val ids = plan.bgs.map { original ->
                 var bg = original
-                val same = baseBgs.filter { bgGet(it, "tech") == bgGet(bg, "tech") && bgGet(it, "band") == bgGet(bg, "band") }
+                val same = baseBgs[bgGet(bg, "tech") to bgGet(bg, "band")].orEmpty()
                 val pick = same.filter { (bgGet(it, "ul_bw_class") > 0) == (bgGet(bg, "ul_bw_class") > 0) }.ifEmpty { same }
                 if (pick.isNotEmpty()) {
                     bg = bgSet(bg, "ul_qam_cap_index", bgGet(pick[0], "ul_qam_cap_index"))

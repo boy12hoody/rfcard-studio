@@ -28,8 +28,8 @@ android {
         applicationId = "im.hiroki.rfcardstudio"
         minSdk = 31
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.2.1"
         buildConfigField("String", "COMMIT", "\"${git("rev-parse", "--short=8", "HEAD") ?: "unknown"}\"")
     }
 
@@ -55,7 +55,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release")
+            // Without keystore.properties the release build is signed with the debug key, so it installs over a
+            // debug build; R8 and a non-debuggable runtime make «Find combos» about twice as fast as the debug build.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

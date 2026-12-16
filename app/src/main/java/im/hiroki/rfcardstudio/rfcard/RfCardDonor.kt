@@ -1,5 +1,9 @@
 package im.hiroki.rfcardstudio.rfcard
 
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+
 /**
  * Picks the donor card for [RfCardGenerator] among the phone's other RF cards. Only cards that give a build (at least
  * one target sub-variant matched and routable on the phone's card) qualify.
@@ -80,23 +84,38 @@ object RfCardDonor {
                 null
             }
         }
-        val tried = candidates.filterKeys { it != baseCard }.toSortedMap().map { (card, mbn) ->
-            val result = RfCardGenerator.generate(base, mbn, targets, ulCa, lowerMimo, endc)
-            var problem: String? = null
-            val rffe = phone?.let {
+        // Each candidate is built on its own, so they are built side by side, one per core; the order stays the cards'.
+        val cache = RfCardGenerator.DonorCache()
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        val tried = try {
+            candidates.filterKeys { it != baseCard }.toSortedMap().map { (card, mbn) ->
+                pool.submit(Callable {
+                    val result = RfCardGenerator.generate(base, listOf(card to mbn), targets, ulCa, lowerMimo, endc, cache)
+                    var problem: String? = null
+                    val rffe = phone?.let {
+                        try {
+                            RfCardRffe.match(card, mbn, it)
+                        } catch (error: Exception) {
+                            problem = error.message ?: error.javaClass.simpleName
+                            null
+                        }
+                    }
+                    Candidate(card, result, rffe, problem)
+                })
+            }.map { future ->
                 try {
-                    RfCardRffe.match(card, mbn, it)
-                } catch (error: Exception) {
-                    problem = error.message ?: error.javaClass.simpleName
-                    null
+                    future.get()
+                } catch (error: ExecutionException) {
+                    throw error.cause ?: error
                 }
             }
-            Candidate(card, result, rffe, problem)
+        } finally {
+            pool.shutdownNow()
         }
         val accepted = rank(tried.filter { it.result.accepted })
         val order = accepted
         val merged = if (order.size < 2) null else {
-            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc)
+            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache)
             if (result.accepted) Candidate(MERGED, result, null, null) else null
         }
         return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem, merged)

@@ -157,6 +157,7 @@ class ResourceTranslator(
     /** sig_path → the value that follows it in the base card's own resources. */
     private val associated = HashMap<Int, Int>()
     private val cache = HashMap<List<Int>, Translation>()
+    private val lowerCache = HashMap<List<Int>, Lowered?>()
 
     class Translation(val picks: List<ResourcePick>?, val reason: String?)
 
@@ -327,7 +328,9 @@ class ResourceTranslator(
      * lowered (the first such set in order) so that the row passes the same checks as any other. A lowered component
      * takes any of the base's own 2RX resources of its band with the same number of TX paths.
      */
-    fun lower(donorRow: List<Int>): Lowered? {
+    fun lower(donorRow: List<Int>): Lowered? = lowerCache.getOrPut(donorRow) { lowerUncached(donorRow) }
+
+    private fun lowerUncached(donorRow: List<Int>): Lowered? {
         val components = components(donorRow)
         val bands = components.map { it.first }
         val four = components.indices.filter { components[it].first !in LOW_BANDS && resourceShape(components[it].second).first == 4 }

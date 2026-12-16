@@ -303,7 +303,23 @@ class RouteIndex(
     val mappings: List<Pair<Int, Int>>,
     val rows: LinkedHashMap<Int, List<List<Int>>>,
     val index: Map<Pair<Int, List<RouteSignature>>, List<Int>>,
-)
+) {
+    /**
+     * (table, sorted loose signatures) → the rows with them, in row order, each with the bands of its components that
+     * take the UL path ([ulCaRows]); built on first use.
+     */
+    val looseIndex: Map<Pair<Int, List<RouteSignature>>, List<Pair<Int, List<Int>>>> by lazy {
+        val out = HashMap<Pair<Int, List<RouteSignature>>, MutableList<Pair<Int, List<Int>>>>()
+        for ((number, table) in rows) {
+            for ((rowIndex, row) in table.withIndex()) {
+                val firsts = row.dropLast(1).map { descriptors[mappings[it].first].bytes }
+                val code2 = firsts.filter(RfDescriptor::hasUl).map(RfDescriptor::band)
+                out.getOrPut(number to firsts.map(::looseSignature).sorted()) { mutableListOf() }.add(rowIndex to code2)
+            }
+        }
+        out
+    }
+}
 
 fun routeIndex(raw: ByteArray): RouteIndex {
     val tables = routeNodeTables(raw)
@@ -388,10 +404,7 @@ fun ulCaRows(record: ByteArray, number: Int, signature: List<RouteSignature>, ro
     val ulBands = components(record).filter { it.ulClass > 0 }.map { it.band }.sorted()
     if (ulBands.toSet().size != ulBands.size) return null
     val hits = mutableListOf<Pair<Int, Int>>()
-    for ((rowIndex, row) in route.rows[number].orEmpty().withIndex()) {
-        val firsts = row.dropLast(1).map { route.descriptors[route.mappings[it].first].bytes }
-        if (firsts.map(::looseSignature).sorted() != signature) continue
-        val code2 = firsts.filter(RfDescriptor::hasUl).map(RfDescriptor::band)
+    for ((rowIndex, code2) in route.looseIndex[number to signature].orEmpty()) {
         if (code2.size != 1 || code2[0] !in ulBands) return null
         hits.add(code2[0] to rowIndex)
     }

@@ -203,12 +203,37 @@ object RfCardGenerator {
         val loweredBands: List<Int>,
     )
 
-    /** One donor card as read. */
-    private class Donor(val card: String, val raw: ByteArray, ulCa: Boolean, targets: List<String>) {
+    /**
+     * One donor card as read, with its translator to the base card. Nothing in it depends on the other donors, so a
+     * [DonorCache] can keep it for the next build of the same base.
+     */
+    private class Donor(val card: String, val raw: ByteArray, ulCa: Boolean, targets: List<String>, base: BaseTables) {
         val index: RouteIndex = routeIndex(raw)
         val matches: List<TargetMatch> = matchTargets(raw, targets, index, ulCa)
         val resources: List<List<Int>> = lteResources(raw)
         val records: List<ByteKey> = rrcRecords(raw)
+        val translator = ResourceTranslator(
+            base.resources, index.descriptors, index.mappings, resources,
+            base.tables.descriptors, base.tables.mappings, base.rows, index.rows, base.lna,
+        )
+    }
+
+    private class BaseTables(
+        val tables: RouteNodeTables,
+        val rows: LinkedHashMap<Int, List<List<Int>>>,
+        val resources: List<List<Int>>,
+        val lna: Map<Int, Set<Pair<Int, Int>>>,
+    )
+
+    /**
+     * Donors read for one base card and one set of switches, kept from one [generate] to the next ([RfCardDonor.choose]
+     * builds each donor alone, then all of them merged: the merge reuses what the single builds read and translated).
+     * A donor is kept by its card id and targets; with targets null its matches are all its records either way. Each
+     * donor is used by one build at a time.
+     */
+    class DonorCache {
+        internal val donors = java.util.concurrent.ConcurrentHashMap<Pair<String, List<String>?>, Any>()
+        internal val endc = RfCardEndc.Translators()
     }
 
     /** RRC dl_ant at 4 layers → the same class at 2 (res_twca_routes.py LOWER_ANTENNAS): class A 3 → 2, class C 8 → 6. */
@@ -265,6 +290,7 @@ object RfCardGenerator {
         ulCa: Boolean = DEFAULT_UL_CA,
         lowerMimo: Boolean = false,
         endc: Boolean = false,
+        cache: DonorCache? = null,
     ): Result {
         require(donors.isNotEmpty()) { "no donor card" }
         val base: CardRes
@@ -276,13 +302,17 @@ object RfCardGenerator {
         val targets: List<String>
         try {
             base = readCard(baseMbn)
-            val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
-            targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
-            donorCards = donorRaws.map { (card, raw) -> Donor(card, raw, ulCa, targets) }
             baseTables = routeNodeTables(base.raw)
             baseRows = routeFields(base.raw)
             baseResources = lteResources(base.raw)
             baseLna = lnaPorts(cardCmn(base))
+            val shared = BaseTables(baseTables, baseRows, baseResources, baseLna)
+            val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
+            targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
+            donorCards = donorRaws.map { (card, raw) ->
+                if (cache == null || card.isEmpty()) Donor(card, raw, ulCa, targets, shared)
+                else cache.donors.getOrPut(card to wanted) { Donor(card, raw, ulCa, targets, shared) } as Donor
+            }
         } catch (error: IllegalArgumentException) {
             return rejected(wanted.orEmpty(), listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
@@ -312,14 +342,7 @@ object RfCardGenerator {
         val allDropped = LinkedHashMap<ByteKey, RejectedRecord>()
         val planned = ArrayList<Planned>()
         for (donor in donorCards) {
-            val (plans, left) = planDonor(
-                donor,
-                ResourceTranslator(
-                    baseResources, donor.index.descriptors, donor.index.mappings, donor.resources,
-                    baseTables.descriptors, baseTables.mappings, baseRows, donor.index.rows, baseLna,
-                ),
-                lowerMimo, baseRecordSet, taken, qam,
-            )
+            val (plans, left) = planDonor(donor, donor.translator, lowerMimo, baseRecordSet, taken, qam)
             planned += plans
             plans.forEach { taken.add(it.record) }
             left.forEach { (record, why) -> allDropped.putIfAbsent(record, why) }
@@ -555,11 +578,11 @@ object RfCardGenerator {
             for (donor in donorCards) {
                 // A donor whose EN-DC step fails leaves only its EN-DC combos out: outRaw stays as it was before it.
                 val built = try {
-                    if (wanted == null) {
-                        RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), null, null, lower = lowerMimo)
-                    } else {
-                        RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), lower = lowerMimo)
-                    }
+                    val bands = if (wanted == null) null else RfCardEndc.DEFAULT_LTE_BANDS to RfCardEndc.DEFAULT_NR_BANDS
+                    RfCardEndc.add(
+                        outRaw, base.raw, donor.raw, cardCmn(base), bands?.first, bands?.second, lowerMimo,
+                        cache?.endc, donor.card,
+                    )
                 } catch (error: IllegalArgumentException) {
                     skipped[donor.card] = error.message.orEmpty()
                     continue

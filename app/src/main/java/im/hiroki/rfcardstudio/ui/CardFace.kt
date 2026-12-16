@@ -77,9 +77,8 @@ internal fun CardFace(
                 }
                 Text(note, style = MaterialTheme.typography.bodyMedium, color = if (warn) Board.onFace else Board.onFaceQuiet)
             }
-            val most = maxOf(shown.lte, shown.endc, stock.lte, stock.endc, 1)
-            Meter(stringResource(R.string.lte_ca), shown.lte, stock.lte, most)
-            Meter(stringResource(R.string.en_dc), shown.endc, stock.endc, most)
+            Meter(stringResource(R.string.lte_ca), shown.lte, stock.lte)
+            Meter(stringResource(R.string.en_dc), shown.endc, stock.endc)
         }
         LazyRow(
             Modifier.fillMaxWidth().padding(top = 20.dp), contentPadding = PaddingValues(horizontal = 20.dp),
@@ -90,8 +89,13 @@ internal fun CardFace(
     }
 }
 
+/**
+ * One count on its own scale: the full bar is the larger of [shown] and [stock], grey the original combos, copper the
+ * added ones. Full means what the card shows; LTE CA and EN-DC are not drawn against each other.
+ */
 @Composable
-private fun Meter(label: String, shown: Int, stock: Int, most: Int) {
+private fun Meter(label: String, shown: Int, stock: Int) {
+    val most = maxOf(shown, stock, 1)
     val original by animateFloatAsState(minOf(shown, stock) / most.toFloat(), tween(600), label = "original")
     val added by animateFloatAsState(maxOf(shown - stock, 0) / most.toFloat(), tween(600), label = "added")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
