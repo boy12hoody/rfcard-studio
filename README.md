@@ -2,6 +2,10 @@
 
 [繁體中文](README.zh-TW.md)
 
+> [!CAUTION]
+> **Qualcomm phones only.** Phones with a MediaTek (Dimensity), Samsung Exynos, Google Tensor or other non-Qualcomm
+> chip cannot use this app.
+
 Gives a rooted Qualcomm phone more LTE CA and EN-DC band combos, taken from the RF cards the phone already carries.
 
 <img src="docs/screenshot.png" alt="RFCard Studio on a OnePlus 13: RF card 0542 with 186 LTE CA and 238 EN-DC combos, the bands as contacts along the card's edge, and the added combos as coloured carrier strips" width="320">

@@ -2,6 +2,9 @@
 
 [English](README.md)
 
+> [!CAUTION]
+> **僅限 Qualcomm（高通）晶片的手機。** 聯發科（天璣）、Samsung Exynos、Google Tensor 等其他晶片的手機無法使用。
+
 讓已 root 的 Qualcomm 手機多出更多 LTE CA 和 EN-DC 頻段組合，來源就是手機裡本來就有的 RF card。
 
 <img src="docs/screenshot.png" alt="OnePlus 13 上的 RFCard Studio：RF card 0542 有 186 組 LTE CA、238 組 EN-DC，頻段排在卡片底邊，新增的組合畫成彩色載波條" width="320">
