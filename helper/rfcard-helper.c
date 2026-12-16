@@ -31,6 +31,12 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#else
+#define PROP_VALUE_MAX 92
+#define __system_property_get(name, value) ((value)[0] = 0)
+#endif
 
 #define HELPER_VERSION "1"
 #define FILE_MAX (1024 * 1024)
@@ -189,6 +195,26 @@ static void serve(char *line) {
     fflush(out);
 }
 
+/* Where the helper runs, for the error when no route reaches the modem: a root manager may start it with another
+ * SELinux context, user or view of the files than a root shell gets (seen on a OnePlus 15R, 2026-12-16). */
+static const char *where_am_i(void) {
+    static char text[320];
+    char context[96] = "?", platform[PROP_VALUE_MAX] = "", model[PROP_VALUE_MAX] = "";
+    int fd = open("/proc/self/attr/current", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        ssize_t n = read(fd, context, sizeof context - 1);
+        context[n > 0 ? n : 0] = 0;
+        context[strcspn(context, "\n")] = 0;
+        close(fd);
+    }
+    __system_property_get("ro.board.platform", platform);
+    __system_property_get("ro.product.model", model);
+    int router = access("/vendor/bin/diag-router", F_OK) ? errno : 0;
+    snprintf(text, sizeof text, "uid %d, %s, %s %s, diag-router %s", (int)getuid(), context,
+             platform[0] ? platform : "?", model[0] ? model : "?", router ? strerror(router) : "there");
+    return text;
+}
+
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -204,10 +230,10 @@ int main(int argc, char **argv) {
     if (!qrtr_find()) {
 #endif
 #ifndef NO_LIBDIAG
-        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (dci: %s; qrtr: %s)\n",
-                skip ? "skipped" : dci.why[0] ? dci.why : "?", qrtr.why);
+        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (dci: %s; qrtr: %s; %s)\n",
+                skip ? "skipped" : dci.why[0] ? dci.why : "?", qrtr.why, where_am_i());
 #else
-        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (qrtr: %s)\n", qrtr.why);
+        fprintf(out, "err 0 this phone gives no way to the modem's DIAG commands (qrtr: %s; %s)\n", qrtr.why, where_am_i());
 #endif
         fflush(out);
         return 1;

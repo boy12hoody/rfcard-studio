@@ -106,7 +106,8 @@ static int dci_start(void) {
     if (!lib) lib = open_with_vndk();
     if (!lib) {
         const char *error = dlerror();
-        snprintf(dci.why, sizeof dci.why, "%s", access(LIBDIAG, F_OK) ? "no " LIBDIAG : error ? error : "libdiag does not load");
+        if (access(LIBDIAG, F_OK)) snprintf(dci.why, sizeof dci.why, "%s: %s", LIBDIAG, strerror(errno));
+        else snprintf(dci.why, sizeof dci.why, "%s", error ? error : "libdiag does not load");
         return 0;
     }
     if (!dci_find(lib)) {
