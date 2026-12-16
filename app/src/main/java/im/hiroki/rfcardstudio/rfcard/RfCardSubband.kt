@@ -640,6 +640,36 @@ object RfCardSubband {
         }
     }
 
+    /** Where a card's sub-bands come from: the donor, the sub-band cmn built with it, and the donor's raw RES. */
+    class Source(val card: String, val donor: String, val cmn: Cmn, val donorResRaw: ByteArray)
+
+    /**
+     * The first other card ([cards]: card -> MBN) whose split [card] can take, on both sides: the cmn, and the RES
+     * twin records on the card's own RES (0682's cmn goes through for 0542, its RES does not: its TX flag is 6 where
+     * 0542's is f). Null when none can.
+     */
+    fun pickDonor(card: String, cards: Map<String, ByteArray>): Source? {
+        val baseDats = RfCardMbn.rfcardDats(cards.getValue(card))
+        val baseCmn = baseDats.firstOrNull { it.name.endsWith("_cmn.dat") } ?: return null
+        val baseRes = baseDats.firstOrNull { it.name.endsWith("_res.dat") } ?: return null
+        val baseCmnRaw = RfCardZlib.decompress(baseCmn.efs, 5)
+        val baseResRaw = RfCardZlib.decompress(baseRes.efs, 5)
+        for (donor in cards.keys.sorted()) {
+            if (donor == card) continue
+            val found = runCatching {
+                val dats = RfCardMbn.rfcardDats(cards.getValue(donor))
+                val donorCmn = RfCardZlib.decompress(dats.first { it.name.endsWith("_cmn.dat") }.efs, 5)
+                if (donorSplit(donorCmn) == null) return@runCatching null
+                val donorRes = RfCardZlib.decompress(dats.first { it.name.endsWith("_res.dat") }.efs, 5)
+                val cmn = cmn(baseCmnRaw, donorCmn, baseCmn.mbn[1].toInt() and 0xFF)
+                res(baseResRaw, donorRes, cmn)
+                Source(card, donor, cmn, donorRes)
+            }.getOrNull()
+            if (found != null) return found
+        }
+        return null
+    }
+
     /** An EFS res ([RfCardMbn.toEfs] layout) with the twin records added, in the same layout. */
     fun resEfs(efsRes: ByteArray, donorResRaw: ByteArray, cmn: Cmn): ByteArray {
         val raw = RfCardZlib.decompress(efsRes, 5)

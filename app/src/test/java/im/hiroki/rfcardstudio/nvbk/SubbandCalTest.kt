@@ -71,6 +71,20 @@ class SubbandCalTest {
         assertEquals(raw(stock).size + 14 * 104, own.size)
     }
 
+    /** Every card of the phone's firmware (RFCARD_FIXTURES/mbn-all): 0542 takes 0850's split, the first that works. */
+    @Test
+    fun pickDonorSkipsCardsWhoseResRefuses() {
+        val fixtures = (System.getProperty("RFCARD_FIXTURES") ?: System.getenv("RFCARD_FIXTURES")).orEmpty().trim()
+        assumeTrue("RFCARD_FIXTURES is not set", fixtures.isNotEmpty())
+        val cards = File(fixtures, "mbn-all").listFiles()!!.mapNotNull { f ->
+            Regex("rf_config_(\\d{4})_0_0\\.mbn").matchEntire(f.name)?.let { it.groupValues[1] to f.readBytes() }
+        }.toMap()
+        assertTrue(cards.size > 20)
+        val source = RfCardSubband.pickDonor("0542", cards)!!
+        assertEquals("0850", source.donor) // 0550-0552, 0680-0682 refuse (0682 only on the RES side)
+        assertArrayEquals(file("expected/cmn.dat"), source.cmn.efs)
+    }
+
     @Test
     fun donorSplitOnlyForB28AndN28() {
         assertNotNull(RfCardSubband.donorSplit(raw(dats("0850").first { it.name.endsWith("_cmn.dat") })))

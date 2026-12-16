@@ -53,8 +53,8 @@ class Subband(
     val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
 }
 
-/** What the sub-bands are built from: the donor card's cmn split and RES. */
-internal class SubbandSource(val card: String, val donor: String, val cmn: RfCardSubband.Cmn, val donorResRaw: ByteArray)
+/** What the sub-bands are built from ([RfCardSubband.pickDonor]). */
+internal typealias SubbandSource = RfCardSubband.Source
 
 /** The phone's card and what the modem's file system holds for it. */
 class Phone(
@@ -219,24 +219,11 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private var subbandSource: SubbandSource? = null
     private var subbandTried: String? = null
 
-    /** The first other card whose B28 / n28 split this card can take ([RfCardSubband.cmn]); null when none. */
+    /** The first other card whose B28 / n28 split this card can take ([RfCardSubband.pickDonor]); null when none. */
     private fun subbandSource(card: String, cards: Map<String, String>): SubbandSource? {
         if (subbandTried == card) return subbandSource
         val files = RfCardPhone.read(cards.values)
-        fun dats(of: String) = RfCardMbn.rfcardDats(files.getValue(cards.getValue(of)))
-        fun raw(dat: RfCardMbn.Dat) = RfCardZlib.decompress(dat.efs, 5)
-        val base = dats(card).first { it.path == RfCardPhone.cmnPath(card) }
-        var found: SubbandSource? = null
-        for (donor in cards.keys.sorted()) {
-            if (donor == card) continue
-            val donorDats = runCatching { dats(donor) }.getOrNull() ?: continue
-            val donorCmn = donorDats.firstOrNull { it.name.endsWith("_cmn.dat") } ?: continue
-            val donorRes = donorDats.firstOrNull { it.name.endsWith("_res.dat") } ?: continue
-            if (RfCardSubband.donorSplit(raw(donorCmn)) == null) continue
-            val cmn = runCatching { RfCardSubband.cmn(raw(base), raw(donorCmn), base.mbn[1].toInt() and 0xFF) }.getOrNull() ?: continue
-            found = SubbandSource(card, donor, cmn, raw(donorRes))
-            break
-        }
+        val found = RfCardSubband.pickDonor(card, cards.mapValues { files.getValue(it.value) })
         subbandSource = found
         subbandTried = card
         return found
@@ -251,8 +238,16 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val module = ModemHelper.open(app).use { helper ->
             NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } }
         }
-        val inPlace = cmn != null && cmn.contentEquals(source.cmn.efs)
-        return Subband(null, module, source.donor, source.cmn.twins, inPlace)
+        return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source))
+    }
+
+    /**
+     * Whether [cmn] is the sub-band cmn, compared decompressed: the phone's zlib and the one that wrote the file may
+     * compress the same bytes differently (the Python tools' file differs from this app's build of the same cmn).
+     */
+    private fun carriesSubbands(cmn: ByteArray?, source: SubbandSource): Boolean {
+        if (cmn == null || cmn.size < 6 || cmn[0] != 0x07.toByte()) return false
+        return runCatching { RfCardZlib.decompress(cmn, 5).contentEquals(source.cmn.raw) }.getOrDefault(false)
     }
 
     /** The scan names the card where it can; on SM8650 the helper may not reach the modem, so a failure only asks. */
@@ -342,7 +337,9 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val source = subbandSource?.takeIf { current.value.options.subBands && phone.subband?.active == true && it.card == phone.card }
         val res = source?.let { RfCardSubband.resEfs(built, it.donorResRaw, it.cmn) } ?: built
         val cmn = source?.cmn?.efs ?: phone.stockCmn
-        val same = phone.inPlace is RfCardInspect.InPlace.Modified && phone.res?.contentEquals(res) == true && phone.cmn?.contentEquals(cmn) == true
+        fun sameDat(a: ByteArray?, b: ByteArray) = a != null && (a.contentEquals(b) ||
+            runCatching { RfCardZlib.decompress(a, 5).contentEquals(RfCardZlib.decompress(b, 5)) }.getOrDefault(false))
+        val same = phone.inPlace is RfCardInspect.InPlace.Modified && sameDat(phone.res, res) && sameDat(phone.cmn, cmn)
         return Preview(candidate, RfCardInspect.contents(res), same, res, cmn, source != null)
     }
 
