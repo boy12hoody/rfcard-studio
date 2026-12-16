@@ -16,7 +16,8 @@ package im.hiroki.rfcardstudio.rfcard
  * 0552: 48 EN-DC rows), so a donor resource is translated by replacing its sig_paths (votes from shared rows, EN-DC
  * first) and keeping the rest; it must then use receive and transmit path sets the base card's own rows use, as many
  * receive paths as the descriptor has layers. Rows are checked against the base's cmn (no shared receive chain or LNA
- * input between bands, no antenna switch port set two ways where the stock rows never do) and its stock pairs (LTE
+ * input between bands, no antenna switch port set two ways where the stock rows never do), against the receivers the
+ * resources hold (no two bands on one, [resourceReceivers], but for pairs the base's own rows have) and its stock pairs (LTE
  * mid/high-band pairs, and LTE with n1 / n3, which share the LTE front end); n77 / n78 / n79 have their own receive
  * chains. With lowering, an LTE mid/high-band component may take one of the base's own 2RX resources (B7 on 0542).
  * New rows go where they sort: by the number of NR components, then the band of each component.
@@ -394,6 +395,9 @@ object RfCardEndc {
         val associated = HashMap<Int, Int>()
         val pairs = HashSet<Long>()
         val mixedSwitches = HashSet<Pair<Int, Int>>()
+
+        /** Resource pairs that hold a receiver together on two bands of one base row ([resourceReceivers]). */
+        val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
         val rxSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val txSets = HashMap<Pair<Int, Int>, HashSet<Set<Int>>>()
         val candidates = HashMap<List<Int>, List<Int>>()
@@ -473,6 +477,10 @@ object RfCardEndc {
                             for (va in a.resources) {
                                 for (vc in c.resources) {
                                     for (p in resourcePaths(va)) for (q in resourcePaths(vc)) pairs.add(pairKey(p, q))
+                                    if (resourceReceivers(va).any { it in resourceReceivers(vc) }) {
+                                        sharedReceivers.add(va to vc)
+                                        sharedReceivers.add(vc to va)
+                                    }
                                     val sa = switches(rxPaths(va))
                                     val sc = switches(rxPaths(vc))
                                     for (k in sa.keys.intersect(sc.keys)) if (sa[k] != sc[k]) mixedSwitches.add(k)
@@ -529,6 +537,9 @@ object RfCardEndc {
                     if (a.tech == c.tech && a.band == c.band) continue
                     val label = "${tagOf(a.tech, a.band)}/${tagOf(c.tech, c.band)}"
                     if (resourcePaths(va).toSet().intersect(resourcePaths(vc).toSet()).isNotEmpty()) return "$label repeat a sig_path"
+                    if (resourceReceivers(va).any { it in resourceReceivers(vc) } && (va to vc) !in sharedReceivers) {
+                        return "$label hold one receiver"
+                    }
                     val ra = rxPaths(va)
                     val rc = rxPaths(vc)
                     val chainsA = ra.mapNotNull { cmn[it]?.receive }.toSet()

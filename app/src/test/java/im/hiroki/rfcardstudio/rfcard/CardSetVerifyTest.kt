@@ -20,8 +20,8 @@ import java.util.concurrent.Future
  *
  * A build fails the check when it throws, when it is rejected for any reason but "nothing to build" (the donor has
  * nothing the base can take), when a donor's EN-DC step was left out for any reason but a card without an EN-DC table
- * ([assertNoFailedEndc]), or when the merged build is rejected or holds fewer LTE or EN-DC combos than the best single
- * donor's. Every build goes to report.tsv with its EFS SHA-256, so tools/verify/python_parity.py can rebuild a sample
+ * ([assertNoFailedEndc]), when a row gives two bands one receiver ([receiverClashes]), or when the merged build is
+ * rejected or holds fewer LTE or EN-DC combos than the best single donor's. Every build goes to report.tsv with its EFS SHA-256, so tools/verify/python_parity.py can rebuild a sample
  * with res_twca_routes.py and compare.
  *
  * SM8650 firmware has no rf_config files: its cards are `modem_pr/so/<hwid>_<x>_<y>.mbn` ELF objects ([RfCardLegacy]).
@@ -67,6 +67,11 @@ class CardSetVerifyTest {
             .filterValues { it != RfCardEndc.NO_ENDC && it != RfCardEndc.NO_DONOR_ENDC }
             .takeIf { it.isNotEmpty() }?.let { "EN-DC step failed: $it" }
 
+    /** The rows of an accepted build that give two bands one receiver, as a failure note ([receiverClashes]). */
+    private fun receiverProblem(baseRaw: ByteArray, result: RfCardGenerator.Result): String? =
+        receiverClashes(baseRaw, result.raw!!).takeIf { it.isNotEmpty() }
+            ?.let { "${it.size} rows give two bands one receiver: ${it.take(3).joinToString("; ")}" }
+
     private fun generate(base: ByteArray, donors: List<Pair<String, ByteArray>>): RfCardGenerator.Result =
         RfCardGenerator.generate(
             base, donors, null,
@@ -100,6 +105,7 @@ class CardSetVerifyTest {
         assertTrue("no card file for base(s) $missing", missing.isEmpty())
         val out = File(System.getenv("RFCARD_VERIFY_OUT").orEmpty().ifEmpty { "build/cardset-verify" }).apply { mkdirs() }
 
+        val baseRaws = bases.associateWith { readCard(cards.getValue(it)).raw }
         val started = System.nanoTime()
         val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
         try {
@@ -110,7 +116,8 @@ class CardSetVerifyTest {
                         try {
                             val result = generate(cards.getValue(base), listOf(donor to cards.getValue(donor)))
                             when {
-                                result.accepted -> endcProblem(result)?.let { row(base, donor, "FAIL", result, it) }
+                                result.accepted -> (endcProblem(result) ?: receiverProblem(baseRaws.getValue(base), result))
+                                    ?.let { row(base, donor, "FAIL", result, it) }
                                     ?: row(base, donor, "accepted", result, "")
                                 result.rejections.firstOrNull() == "nothing to build" -> row(base, donor, "nothing", null, "")
                                 else -> row(base, donor, "FAIL", result, result.rejections.joinToString("; "))
@@ -137,6 +144,7 @@ class CardSetVerifyTest {
                             val note = when {
                                 !result.accepted -> result.rejections.joinToString("; ")
                                 endcProblem(result) != null -> endcProblem(result)!!
+                                receiverProblem(baseRaws.getValue(base), result) != null -> receiverProblem(baseRaws.getValue(base), result)!!
                                 s!!.lteAfter < best.lteAfter -> "merged LTE ${s.lteAfter} < best single ${best.lteAfter}"
                                 (s.endc?.endcAfter ?: 0) < (best.endc?.endcAfter ?: 0) -> "merged EN-DC ${s.endc?.endcAfter} < best single ${best.endc?.endcAfter}"
                                 else -> ""

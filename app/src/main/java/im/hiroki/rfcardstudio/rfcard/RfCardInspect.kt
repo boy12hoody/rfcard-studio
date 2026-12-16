@@ -78,7 +78,7 @@ object RfCardInspect {
 enum class LeftOut(private val pattern: Regex) {
     NO_PATH(Regex("""^(B|n)\d+ sig_path \d+ has no base counterpart$""")),
     NEVER_PAIRED(Regex("""^(.*: )?\d+ (mid/high-band )?sig_path pairs the base card never routes together$""")),
-    SHARED(Regex("""^every choice repeats a sig_path or an LNA input between two bands$|repeat a sig_path$|share a receive chain$|share an LNA input$|set an antenna switch two ways$""")),
+    SHARED(Regex("""^every choice repeats a sig_path(,| or) an LNA input( or a receiver)? between two bands$|repeat a sig_path$|hold one receiver$|share a receive chain$|share an LNA input$|set an antenna switch two ways$""")),
     PATH_SET(Regex("""are not a set the base card uses$|resource has \d+ receive paths for \d+ layers$""")),
     NO_ROUTE(Regex("""^(no_match|multiple|ul_ca_unclear|unsupported_mimo|unsupported_class) |^(no|\d+) donor rows match$""")),
     CONTIGUOUS_NR(Regex("""^NR contiguous carriers""")),

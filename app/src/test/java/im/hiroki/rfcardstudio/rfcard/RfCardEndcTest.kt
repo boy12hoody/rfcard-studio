@@ -96,19 +96,20 @@ class RfCardEndcTest {
     @Test
     fun donor0550MatchesPython() = assertMatchesPython(
         build(donor0550()), "expected/0542_0_res_endc.dat", "expected/summary_endc.json",
-        "4c1302fa896ab0b2f79d1c0205f00745fb440c3c29aea27d2c7231fe6a1efb34",
+        "2a1cef629afc6e979418b8d844bc690106042bd8f894396d4260439196507c2d",
     )
 
     @Test
     fun donor0850MatchesPython() = assertMatchesPython(
         build(donor0850()), "expected/0542_0_res_endc_0850.dat", "expected/summary_endc_0850.json",
-        "23f84ce026f00f0f6efe73dd11bda471d9d8e93e89095fe882f7732b1ec15b76",
+        "01ad0dd78e7fe216a194e13d149e53914416edd3ffc557cd12dea7a340add23d",
     )
 
     @Test
     fun offLeavesTheLteBuildAsItWas() {
-        // The lowered 0850 build that ran on the phone (2026-12-15 22:29).
-        assertEquals("92cdf39b6cbc93dcd6949f96a0dde74f55b0abaa1f9c60cafff79fabbc81e06d", sha256Hex(build(donor0850(), endc = false).efsRes!!))
+        // The lowered 0850 build (the one that ran on the phone on 2026-12-15, 92cdf39b…, had two rows that give two bands
+        // one receiver; without them it is this file).
+        assertEquals("b6938e3e681dfb530ec9b690f2dfe4edc7ff233ada29ddfab263f752c3295e19", sha256Hex(build(donor0850(), endc = false).efsRes!!))
     }
 
     @Test
@@ -147,19 +148,19 @@ class RfCardEndcTest {
         val result = merged()
         assertMatchesPython(
             result, "expected/0542_0_res_merged.dat", "expected/summary_merged.json",
-            "d9f3f2d9a86b661887109822efdec9321dc7cfd86406d62ae84334e9c37477ba",
+            "712806194fe0d5fd736e8bba4cef275726f8dbc805a68ff3345942f1932a67a5",
         )
         val summary = result.summary!!
-        assertEquals(186, summary.lteAfter)
-        assertEquals(238, summary.endc!!.endcAfter)
-        assertEquals(mapOf("0850" to 40, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
-        assertEquals(mapOf("0850" to 93, "0852" to 9, "0552" to 55, "0682" to 16, "0680" to 1), summary.endc!!.addedByDonor.filterValues { it > 0 })
+        assertEquals(184, summary.lteAfter)
+        assertEquals(199, summary.endc!!.endcAfter)
+        assertEquals(mapOf("0850" to 38, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
+        assertEquals(mapOf("0850" to 64, "0852" to 8, "0552" to 50, "0682" to 13), summary.endc!!.addedByDonor.filterValues { it > 0 })
         assertTrue(summary.endc!!.skippedDonors.isEmpty())
     }
 
     @Test
     fun theMergedBuildHoldsTheOneThatRanOnThePhoneUnchanged() {
-        // Donor 0850 alone (EFS 23f84ce0…) ran on the phone: its records are all there, and each of its route rows is
+        // Donor 0850 alone (23f84ce0… ran on the phone; now without the rows that give two bands one receiver): its records are all there, and each of its route rows is
         // still the first (and only) one for its descriptors.
         val ran = build(donor0850()).raw!!
         val all = merged().raw!!
@@ -217,6 +218,6 @@ class RfCardEndcTest {
         val endc = result.summary!!.endc!!
         assertEquals(1620, endc.endcBefore)
         assertEquals(1629, endc.endcAfter)
-        assertEquals("4146b9999c461b458696dba5100181feda2d00dc04673244755c308cdcd6b3f0", sha256Hex(result.efsRes!!))
+        assertEquals("50120f8d572a2bb581c7974acc4385e23103814731945a322f472646b3ef95b9", sha256Hex(result.efsRes!!))
     }
 }

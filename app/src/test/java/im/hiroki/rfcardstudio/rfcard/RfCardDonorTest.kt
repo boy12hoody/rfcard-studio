@@ -20,7 +20,7 @@ import java.util.Base64
 class RfCardDonorTest {
 
     private companion object {
-        const val EVERY_COMBO_SHA256 = "47413047c64309842f52eecad411076892364a0ebb906708652d26dccd0cbedd"
+        const val EVERY_COMBO_SHA256 = "82581d5d8727e7f133ba486ea04d9c2bd73185010dcf6437385c6387f3c4f678"
     }
 
     private fun fixtures(): Path {
@@ -54,7 +54,7 @@ class RfCardDonorTest {
     fun withThePhonesScanTheCardThatAddsMostComesFirst() {
         // RFFE match (rffe-all.tsv): 0552 has 19 of the phone's 21 devices exactly, 0550/0551 18, 068x at most 11,
         // 085x 8. Donors that build any of the six (res_twca_routes.py over the 42, 2026-12-15): 055x, 068x, 085x.
-        // 085x builds 15 sub-variants (with 41C), 055x 3: what a card adds ranks before its RFFE match, which only
+        // 085x builds 14 sub-variants (with 41C), 055x 3: what a card adds ranks before its RFFE match, which only
         // orders cards that add as much.
         val root = fixtures()
         val folder = root.resolve("mbn-all")
@@ -68,7 +68,7 @@ class RfCardDonorTest {
         assertEquals(42, choice.ranked.size)
         val accepted = choice.ranked.filter { it.result.accepted }
         assertEquals(setOf("0550", "0551", "0552", "0680", "0681", "0682", "0850", "0851", "0852"), accepted.map { it.card }.toSet())
-        assertEquals(15, choice.best!!.result.summary!!.targetRecords)
+        assertEquals(14, choice.best!!.result.summary!!.targetRecords)
         assertEquals("0850", choice.best!!.card)
         // Records never increase down the list.
         val records = accepted.map { it.result.summary!!.targetRecords }
@@ -84,8 +84,9 @@ class RfCardDonorTest {
 
     @Test
     fun allAcceptedDonorsAreMergedStartingWithTheOneThatBuildsMost() {
-        // The view's defaults. 0850 builds most (40 sub-variants against 28 for 0552), so it is the best single donor
-        // and the merge starts with it; the merged build is the one that ran on the phone (2026-12-16).
+        // The view's defaults. 0850 builds most (38 sub-variants against 28 for 0552), so it is the best single donor
+        // and the merge starts with it. The merged build that ran on the phone (2026-12-16, d9f3f2d9…) had rows that
+        // give two bands one receiver; this is it without them.
         val root = fixtures()
         val folder = root.resolve("mbn-all")
         val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
@@ -122,11 +123,12 @@ class RfCardDonorTest {
         val merged = choice.merged!!.result
         val summary = merged.summary!!
         assertEquals("0850", choice.best!!.card)
-        assertEquals(132 to 797, summary.lteBefore to summary.lteAfter)
-        assertEquals(64 to 500, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
+        assertEquals(132 to 783, summary.lteBefore to summary.lteAfter)
+        assertEquals(64 to 425, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
         assertEquals(emptyList<String>(), merged.missingTargets)
         assertEquals(EVERY_COMBO_SHA256, sha256Hex(merged.efsRes!!))
-        // It holds more than the build of the twelve targets that ran on the phone (186 LTE, 238 EN-DC).
+        // It holds more than the build of the twelve targets (184 LTE, 199 EN-DC; 186 / 238 before rows that give two bands one
+        // receiver were left out, 2026-12-16).
         val twelve = RfCardInspect.contents(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")))
         val every = RfCardInspect.contents(merged.efsRes!!)
         assertTrue(every.lte.size > twelve.lte.size && every.endc.size > twelve.endc.size)

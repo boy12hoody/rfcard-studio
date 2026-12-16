@@ -55,6 +55,30 @@ fun lteResources(raw: ByteArray): List<List<Int>> {
     return values
 }
 
+/**
+ * The receivers a 5.31 / 5.61 resource holds (res_endc.py resource_receivers). Each hex digit of v[0] and v[1] names
+ * one, 0xF none: B3 4RX `[67, 51, …]` (0x43, 0x33) holds 4 and 3 of v[0] and 3 of v[1]; a 2RX `[243, 243, …]`
+ * (0xF3, 0xF3) holds 3 of each. The cards of SM8750, SM8850 and SM8975 use the same pairs, three groups: 4RX
+ * 0x34/0x43 + 0x33, 0x56/0x65 + 0x44, 0x78/0x87 + 0x55 and 2RX 0xF3/0xF4 + 0xF3, 0xF5/0xF6 + 0xF4, 0xF7/0xF8 + 0xF5
+ * (SM8975 adds 0x43 + 0xF3 and 0x65 + 0xF4). In the stock LTE CA rows of 137 cards (43 SM8750, 84 SM8850, 10 SM8975:
+ * 96,125 rows) two bands never hold one receiver; in their EN-DC rows it happens in 199 of 63,106 and in NR-CA, which
+ * is never built, in 1,082 of 58,530, always with resource pairs of the card's own (0542: B3 4RX 67/51 next to n78
+ * 4RX 67/51 on its own chains), so a new row may hold one receiver on two bands only with a pair the base's own rows
+ * have. The receiver is not in the sig_paths: on 0542 B1 2RX [148, 19] and B41 2RX [153, 93] both hold 0xF3, on paths
+ * that never meet. With rows that broke this, RFCard Studio 1.2.2's build crash-looped the OnePlus 13's modem
+ * (2026-12-16): `trm_rf_alloc.cpp:1696: RF alloc returned FALSE for bands: 0x0 0x100 0x5` (B1 + B3 + B41; the build
+ * had B1 4RX 67/51 with B41 2RX 243/243) and `rf_nr5g_scout_cfg.c:1287: slot … already taken (rfm_dev 12)` (EN-DC
+ * rows with LTE and NR on one receiver).
+ */
+fun resourceReceivers(values: List<Int>): Set<Int> {
+    val held = HashSet<Int>()
+    for (slot in 0..1) {
+        val value = values[slot]
+        for (digit in intArrayOf(value shr 4, value and 0x0F)) if (digit != 0x0F) held.add(slot shl 8 or digit)
+    }
+    return held
+}
+
 /** The sig_paths a resource uses, RX then TX (res_twca_routes.py resource_paths). */
 fun resourcePaths(values: List<Int>): List<Int> = (2 until 14 step 2).map { values[it] }.filter { it != 255 }
 
@@ -127,7 +151,8 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * path (always 0 on 0542; the donors use 1 and 2), and the donor's first/tail values. The row takes the combination
  * that has the fewest mid/high-band path pairs the base never shows in one row, then the fewest such pairs overall
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
- * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]). A row is accepted only when every path pair
+ * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]), and two bands must not hold one receiver
+ * ([resourceReceivers]) unless the base's own rows pair those two resources. A row is accepted only when every path pair
  * between two bands that are not low bands is one the base card's own rows show together. Separate LNA inputs alone
  * are not enough: on 0542, sig_paths 35 and 150 run through the same devices, yet the stock rows use 150 (147 for B1)
  * only next to a high band (B41), and the donor does the same next to B7. A build that took a B7 + B3 pairing on LNA
@@ -153,6 +178,9 @@ class ResourceTranslator(
 
     /** Path pairs (low path, high path) the base routes in one row between two bands. */
     private val stockPairs = HashSet<Long>()
+
+    /** Resource pairs that hold a receiver together on two bands of one base row ([resourceReceivers]); none on 0542. */
+    private val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
 
     /** sig_path → the value that follows it in the base card's own resources. */
     private val associated = HashMap<Int, Int>()
@@ -194,6 +222,12 @@ class ResourceTranslator(
                 for (i in parts.indices) for (j in i + 1 until parts.size) {
                     if (parts[i].first == parts[j].first) continue
                     for (p in parts[i].second) for (q in parts[j].second) stockPairs.add(pairKey(p, q))
+                    val a = baseResources[baseMappings[row[i]].second]
+                    val b = baseResources[baseMappings[row[j]].second]
+                    if (resourceReceivers(a).any { it in resourceReceivers(b) }) {
+                        sharedReceivers.add(a to b)
+                        sharedReceivers.add(b to a)
+                    }
                 }
             }
         }
@@ -208,8 +242,14 @@ class ResourceTranslator(
         for ((path, counter) in counts) associated[path] = topPath(counter)
     }
 
-    private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val paths: List<Int>) {
+    private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val values: List<Int>) {
+        val paths: List<Int> = resourcePaths(values)
         val inputs: Set<Pair<Int, Int>> = paths.flatMapTo(HashSet()) { baseLna[it].orEmpty() }
+        val receivers: Set<Int> = resourceReceivers(values)
+
+        /** Whether this and [other], on two bands of one row, hold a receiver the base card never gives two bands. */
+        fun sharesReceiverWith(other: Option): Boolean =
+            receivers.any { it in other.receivers } && (values to other.values) !in sharedReceivers
     }
 
     private fun options(band: Int, dv: List<Int>): Pair<List<Option>?, String?> {
@@ -223,7 +263,7 @@ class ResourceTranslator(
             val mismatches = slots.count { bv[it] !in votes.getValue(band to dv[it]) }
             val score = slots.count { bv[it] == tops.getValue(it) } +
                 (if (bv.subList(0, 2) == dv.subList(0, 2)) 2 else 0) + (if (bv.subList(16, 18) == dv.subList(16, 18)) 1 else 0)
-            result.add(Option(score, mismatches, ResourcePick.existing(b), resourcePaths(bv)))
+            result.add(Option(score, mismatches, ResourcePick.existing(b), bv))
         }
         if (result.none { it.mismatches == 0 }) {
             val values = dv.toMutableList()
@@ -231,7 +271,7 @@ class ResourceTranslator(
                 values[k] = tops.getValue(k)
                 values[k + 1] = associated[tops.getValue(k)] ?: dv[k + 1]
             }
-            result.add(Option(-1, 0, ResourcePick.new(values), resourcePaths(values)))
+            result.add(Option(-1, 0, ResourcePick.new(values), values))
         }
         return result to null
     }
@@ -275,7 +315,7 @@ class ResourceTranslator(
                 for (i in 0 until depth) {
                     if (bands[i] == bands[depth]) continue
                     val left = chosen[i]!!
-                    if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs }) {
+                    if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs } || left.sharesReceiverWith(option)) {
                         clash = true
                         break
                     }
@@ -311,7 +351,7 @@ class ResourceTranslator(
         }
         val found = search(bands, options)
         when {
-            found == null -> Translation(null, "every choice repeats a sig_path or an LNA input between two bands")
+            found == null -> Translation(null, "every choice repeats a sig_path, an LNA input or a receiver between two bands")
             found.first[0] < 0 -> Translation(null, "${-found.first[0]} mid/high-band sig_path pairs the base card never routes together")
             else -> Translation(found.second.map { it.pick }, null)
         }
@@ -341,7 +381,7 @@ class ResourceTranslator(
                     val (band, dv) = component
                     val choices = if (i in lowered) {
                         candidates[Triple(band, 2, resourceShape(dv).second)].orEmpty()
-                            .map { Option(0, 0, ResourcePick.existing(it), resourcePaths(baseResources[it])) }
+                            .map { Option(0, 0, ResourcePick.existing(it), baseResources[it]) }
                     } else {
                         options(band, dv).first.orEmpty()
                     }
