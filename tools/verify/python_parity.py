@@ -19,8 +19,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-TARGETS = ["8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "8A-3C-1A",
-           "28A-7A-3A", "28A-7A-1A", "28A-3A-1A", "28A-7A", "28A-3A", "28A-1A"]
+# The app's build: every combo the donors have, LTE CA and EN-DC alike (RfCardGenerator targets = null).
+TARGETS = ["all"]
 FLAGS = ["--ul-ca", "--lower-mimo", "--endc"]
 
 

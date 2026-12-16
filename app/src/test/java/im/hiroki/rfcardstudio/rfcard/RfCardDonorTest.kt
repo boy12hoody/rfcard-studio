@@ -19,6 +19,10 @@ import java.util.Base64
  */
 class RfCardDonorTest {
 
+    private companion object {
+        const val EVERY_COMBO_SHA256 = "b1196846d6edd3ef63e1017ae1fcee815ee63fe15a62aae6b4e55db52bf1d742"
+    }
+
     private fun fixtures(): Path {
         val configured = (System.getProperty("RFCARD_FIXTURES") ?: System.getenv("RFCARD_FIXTURES"))
             .orEmpty().trim()
@@ -100,6 +104,32 @@ class RfCardDonorTest {
         assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")), merged.result.efsRes!!)
         // All 42 other cards as donors, alone and merged: no EN-DC step fails its own checks.
         (choice.ranked + merged).forEach { assertNoFailedEndc(it.result) }
+    }
+
+    @Test
+    fun theAppTakesEveryComboTheOtherCardsHave() {
+        // What the app builds (targets null): every LTE CA combo of the other 42 cards, and EN-DC of every band, that
+        // 0542's paths can carry, with UL CA and lowered MIMO. res_twca_routes.py --targets all --ul-ca --lower-mimo
+        // --endc with the same donors in the same order gives the same file (2026-12-16).
+        val root = fixtures()
+        val folder = root.resolve("mbn-all")
+        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
+            .toMap()
+        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
+        val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, null, scan, ulCa = true, lowerMimo = true, endc = true)
+        val merged = choice.merged!!.result
+        val summary = merged.summary!!
+        assertEquals("0850", choice.best!!.card)
+        assertEquals(132 to 765, summary.lteBefore to summary.lteAfter)
+        assertEquals(64 to 500, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
+        assertEquals(emptyList<String>(), merged.missingTargets)
+        assertEquals(EVERY_COMBO_SHA256, sha256Hex(merged.efsRes!!))
+        // It holds more than the build of the twelve targets that ran on the phone (186 LTE, 238 EN-DC).
+        val twelve = RfCardInspect.contents(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")))
+        val every = RfCardInspect.contents(merged.efsRes!!)
+        assertTrue(every.lte.size > twelve.lte.size && every.endc.size > twelve.endc.size)
+        (choice.ranked + choice.merged!!).forEach { assertNoFailedEndc(it.result) }
     }
 
     @Test

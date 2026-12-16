@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -23,7 +22,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,14 +35,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import im.hiroki.rfcardstudio.BuildConfig
 import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardEndc
-import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** Everything that is not the next step: where combos come from, what to look for, going back, and about. */
@@ -124,17 +119,9 @@ private fun Sources(choice: RfCardDonor.Choice, picked: RfCardDonor.Candidate, i
 
 @Composable
 private fun LookFor(options: Options, idle: Boolean, onChange: (Options) -> Unit) = Part(R.string.options) {
-    val (targets, wrong) = remember(options.targets) { RfCardGenerator.parseTargets(options.targets) }
     SwitchRow(R.string.option_endc, R.string.option_endc_note, options.endc, idle) { onChange(options.copy(endc = it)) }
     SwitchRow(R.string.option_ul_ca, R.string.option_ul_ca_note, options.ulCa, idle) { onChange(options.copy(ulCa = it)) }
     SwitchRow(R.string.option_lower_mimo, R.string.option_lower_mimo_note, options.lowerMimo, idle) { onChange(options.copy(lowerMimo = it)) }
-    OutlinedTextField(
-        options.targets, { onChange(options.copy(targets = it)) }, Modifier.fillMaxWidth(), enabled = idle,
-        label = { Text(stringResource(R.string.targets)) }, isError = targets.isEmpty() || wrong.isNotEmpty(),
-        supportingText = { Text(if (wrong.isEmpty()) stringResource(R.string.targets_note) else stringResource(R.string.targets_wrong, wrong.joinToString(", "))) },
-        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-    )
     if (options != Options()) TextButton({ onChange(Options()) }, enabled = idle) { Text(stringResource(R.string.options_reset)) }
 }
 

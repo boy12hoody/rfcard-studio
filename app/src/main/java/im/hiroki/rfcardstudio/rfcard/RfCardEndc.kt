@@ -756,7 +756,7 @@ object RfCardEndc {
 
     /**
      * The RES [raw] (the base card, possibly with LTE combos added) with the donor's EN-DC combos of the given bands
-     * that the base lacks (res_endc.py add_endc). [stockRaw] is the base card as shipped. Throws
+     * that the base lacks (res_endc.py add_endc); [lteBands] / [nrBands] null take every band. [stockRaw] is the base card as shipped. Throws
      * [IllegalArgumentException] on a card it cannot read ([NO_ENDC] / [NO_DONOR_ENDC] when either has no EN-DC table:
      * nothing is added to a card that has none) and [IllegalStateException] when its own checks fail.
      */
@@ -765,8 +765,8 @@ object RfCardEndc {
         stockRaw: ByteArray,
         donorRaw: ByteArray,
         cmnRaw: ByteArray,
-        lteBands: List<Int> = DEFAULT_LTE_BANDS,
-        nrBands: List<Int> = DEFAULT_NR_BANDS,
+        lteBands: List<Int>? = DEFAULT_LTE_BANDS,
+        nrBands: List<Int>? = DEFAULT_NR_BANDS,
         lower: Boolean = false,
     ): Pair<ByteArray, Summary> {
         if (!hasEndc(raw)) throw IllegalArgumentException(NO_ENDC)
@@ -802,7 +802,7 @@ object RfCardEndc {
             val (bgs, prop) = donorRrc.record(k)
             val name = recordName(bgs)
             if (name in baseNames) continue
-            if (!bgs.all { bgGet(it, "band") in (if (bgGet(it, "tech") == 1) lteBands else nrBands) }) continue
+            if (!bgs.all { bg -> (if (bgGet(bg, "tech") == 1) lteBands else nrBands)?.contains(bgGet(bg, "band")) ?: true }) continue
             val expression = recordExpression(bgs)
             fun drop(reason: String) = dropped.add(Dropped(name, k, expression, reason))
             if (bgs.any { bgGet(it, "tech") !in setOf(1, 2) || bgGet(it, "dl_bw_class") == 0 }) {

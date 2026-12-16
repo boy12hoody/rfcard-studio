@@ -61,7 +61,7 @@ object RfCardDonor {
         baseCard: String,
         base: ByteArray,
         candidates: Map<String, ByteArray>,
-        targets: List<String>,
+        targets: List<String>?,
         scan: ByteArray? = null,
         scanError: String? = null,
         ulCa: Boolean = false,

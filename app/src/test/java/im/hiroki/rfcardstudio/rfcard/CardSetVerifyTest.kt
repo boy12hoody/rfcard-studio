@@ -10,8 +10,8 @@ import java.util.concurrent.Future
 
 /**
  * Checks the generator on a whole firmware's RF cards: each card in turn as the phone's own, every other card as a
- * donor alone, and all accepted donors merged in the order [RfCardDonor] ranks them, with the view's defaults (the
- * twelve targets, UL CA, Lower MIMO, EN-DC) and no RFFE scan. Run by tools/verify-cards.sh, or by hand:
+ * donor alone, and all accepted donors merged in the order [RfCardDonor] ranks them, with the view's defaults (every
+ * combo the donors have, UL CA, Lower MIMO, EN-DC of every band) and no RFFE scan. Run by tools/verify-cards.sh, or by hand:
  *
  *     RFCARD_VERIFY=<folder with rf_config_XXXX_0_0.mbn> ./gradlew :app:testDebugUnitTest --tests '*CardSetVerifyTest*'
  *
@@ -63,7 +63,7 @@ class CardSetVerifyTest {
 
     private fun generate(base: ByteArray, donors: List<Pair<String, ByteArray>>): RfCardGenerator.Result =
         RfCardGenerator.generate(
-            base, donors, RfCardGenerator.DEFAULT_TARGETS,
+            base, donors, null,
             RfCardGenerator.DEFAULT_UL_CA, RfCardGenerator.DEFAULT_LOWER_MIMO, RfCardGenerator.DEFAULT_ENDC,
         )
 

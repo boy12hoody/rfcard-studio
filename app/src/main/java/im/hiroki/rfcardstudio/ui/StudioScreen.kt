@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import im.hiroki.rfcardstudio.R
 import im.hiroki.rfcardstudio.rfcard.LeftOut
-import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** What a confirmed dialog does. */
@@ -186,7 +185,6 @@ private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Un
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val phone = now.phone
                     val preview = now.preview
-                    val valid = remember(now.options) { RfCardGenerator.parseTargets(now.options.targets).let { (good, bad) -> good.isNotEmpty() && bad.isEmpty() } }
                     when {
                         now.step != null -> {
                             Text(stringResource(stepText(now.step)), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge)
@@ -207,7 +205,7 @@ private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Un
                         else -> {
                             if (preview?.same == true) Text(stringResource(R.string.result_same), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // Once the phone has more, looking again is not the thing to push.
-                            Action(R.string.build, valid, quiet = phone.inPlace is InPlace.Modified, onClick = model::build)
+                            Action(R.string.build, true, quiet = phone.inPlace is InPlace.Modified, onClick = model::build)
                         }
                     }
                 }

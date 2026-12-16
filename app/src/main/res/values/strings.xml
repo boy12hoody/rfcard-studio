@@ -43,14 +43,11 @@
     <string name="build">Find combos</string>
     <string name="options_reset">Reset options</string>
     <string name="option_endc">EN-DC combos</string>
-    <string name="option_endc_note">LTE with 5G, for the bands used in Taiwan: LTE 1/3/7/8/28/38/41 and NR 1/3/28/78.</string>
+    <string name="option_endc_note">LTE with 5G: every combo the other cards have that this phone\'s antennas and paths can carry.</string>
     <string name="option_ul_ca">Uplink CA</string>
     <string name="option_ul_ca_note">Also combos that upload on two LTE bands at once.</string>
     <string name="option_lower_mimo">Fewer antennas where needed</string>
     <string name="option_lower_mimo_note">When four antennas do not fit, use two on some bands. Band 7 usually needs this.</string>
-    <string name="targets">LTE CA combos to look for</string>
-    <string name="targets_note">Separate them with commas, for example 28A-7A-3A.</string>
-    <string name="targets_wrong">Not a combo: %1$s</string>
     <string name="result_none">None of these combos can be added on this phone.</string>
     <string name="result_same">The phone already has exactly this.</string>
     <string name="write_and_restart">Write and restart the modem</string>

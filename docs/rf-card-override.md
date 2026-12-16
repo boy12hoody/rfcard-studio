@@ -45,7 +45,7 @@ The res is a schema-less protobuf: field 7 holds the 50-byte LTE combo records, 
 (fields 36/38/40/42/44 for combos of 1–5 band components), field 6 the route descriptors and mappings. A combo the
 modem has no route for is never advertised, so adding a combo means adding its route too.
 
-For each target combo, every variant of it in the donor card (UL on another component, other antennas) is matched to
+For each combo of the donor card, every variant of it (UL on another component, other antennas) is matched to
 the donor's route row by the components' band, UL presence, DL MIMO and UL/DL bandwidth, and must match **exactly
 one**. The route descriptor is copied; the RF resource behind it (field 5.31, the card's own path numbers) is not: it
 is translated to the phone card's own resources. A variant is left out, and listed with why, when its row is not
@@ -57,8 +57,8 @@ the phone card's. The base card's records, rows and other fields are kept; new r
 **Fewer antennas where needed** (on by default). A variant the phone card cannot route at four antennas is tried with the fewest
 mid/high bands at two. This is how B7 combos fit card 0542.
 
-**EN-DC combos** (on by default). Also adds the donor's EN-DC combos of the Taiwan bands, translated and checked the
-same way. The modem matches an EN-DC record to its route row by the descriptors, so where the phone card already has a
+**EN-DC combos** (on by default). Also adds the donor's EN-DC combos, of every band, translated and checked the same
+way. The modem matches an EN-DC record to its route row by the descriptors, so where the phone card already has a
 row for them (some cards route a combo they have no record for), the new record takes that row instead of a second
 one. Where the phone card has two rows for the same descriptors (they differ in byte 11 only, and no stock record
 uses such a pair), the record is left out instead. A phone card with no EN-DC combos of its own gets none, and a donor whose EN-DC step fails a check gives none;
@@ -73,10 +73,12 @@ switch off. On card 0550, 180 of its 184 UL CA records have exactly this shape (
 UL twice on one band and are not taken). The stock China card 0542 has no UL CA record at all, so these are the
 first UL CA routes in it.
 
-The default targets are the six Taiwan combos the override was first built with (`8A-7A-7A-3A-3A`,
-`7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`, `7A-3C-1A`, `8A-3C-1A`) and six B28 combos (`28A-7A-3A`,
-`28A-7A-1A`, `28A-3A-1A`, `28A-7A`, `28A-3A`, `28A-1A`): card 0542 has no LTE CA with B28 at all, while FET and
-TWM sites often carry B28 with B7, B3 or B1.
+**Which combos.** Every LTE CA combo of the donor cards with one to five components, and every EN-DC combo, whatever
+the bands and wherever they are used: there is no list to edit. What goes in is decided by the phone card's paths, as
+above, not by a list. The Python tool does the same with `--targets all`. Up to 1.1.3 the app looked for twelve
+combos only, and EN-DC of the Taiwan bands (LTE 1/3/7/8/28/38/41, NR 1/3/28/78): the six Taiwan combos the override
+was first built with (`8A-7A-7A-3A-3A`, `7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`, `7A-3C-1A`, `8A-3C-1A`) and six
+B28 combos (`28A-7A-3A`, `28A-7A-1A`, `28A-3A-1A`, `28A-7A`, `28A-3A`, `28A-1A`).
 
 ## Picking the donor
 
@@ -100,15 +102,15 @@ variants still missing. Each donor is checked against the phone card as shipped,
 earlier donor added, so it holds nothing a single donor would not have been allowed. Where two donors route the same
 descriptors, the first one's row stays.
 
-With the default targets and switches on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
+With every switch on, on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
 
 | Donor | LTE CA | EN-DC |
 |---|---|---|
-| 0550, 0551, 0552 | 160 | 191 |
-| 0850 | 172 | 157 |
-| All (0850, then 0852, 0552, 0682, 0680) | 186 | 238 |
+| 0850 alone | 578 | 274 |
+| All (36 of the 42 other cards, 0850 first) | 765 | 500 |
+| All, twelve combos and Taiwan EN-DC (up to 1.1.3, runs on the phone) | 186 | 238 |
 
-The merged file holds everything in the 0850 one, with the same routes; a test checks that.
+Python builds the same files from the same donors in the same order; a test checks the merged one.
 
 ## Writing
 

@@ -45,8 +45,9 @@ object RfCardGenerator {
     val B28_TARGETS: List<String> = listOf("28A-7A-3A", "28A-7A-1A", "28A-3A-1A", "28A-7A", "28A-3A", "28A-1A")
 
     /**
-     * What the RF card view starts with: every combo above. Sub-variants the phone's card cannot route (B7 with four
-     * antennas on 0542, or band pairs 0542 never routes together) are left out of the build and listed, not built.
+     * Every combo above: [generate]'s default, and what the app looked for up to 1.1.3 (its build ran on the
+     * OnePlus 13). The app now passes null, every combo the donors have. Sub-variants the phone's card cannot route
+     * (B7 with four antennas on 0542, or band pairs 0542 never routes together) are left out and listed, not built.
      */
     val DEFAULT_TARGETS: List<String> = ORIGINAL_TARGETS + B28_TARGETS
 
@@ -61,12 +62,20 @@ object RfCardGenerator {
     const val DEFAULT_LOWER_MIMO: Boolean = true
 
     /**
-     * What the RF card view starts «EN-DC» at: on. Every EN-DC combo of the Taiwan bands ([RfCardEndc.DEFAULT_LTE_BANDS],
-     * [RfCardEndc.DEFAULT_NR_BANDS]) the donor has and the base lacks, translated as [RfCardEndc] does; with «Lower
-     * MIMO to fit» B7 ones too. With n78 the networks schedule EN-DC almost always, so the LTE combos above alone are
+     * What the RF card view starts «EN-DC» at: on. Every EN-DC combo the donor has and the base lacks, translated as
+     * [RfCardEndc] does (with targets given, only those of the Taiwan bands, [RfCardEndc.DEFAULT_LTE_BANDS] and
+     * [RfCardEndc.DEFAULT_NR_BANDS]); with «Lower MIMO to fit» lowered ones too. With n78 the networks schedule EN-DC almost always, so the LTE combos above alone are
      * rarely used (telecom-watch, 2026-12-15/16). [generate] adds none unless asked.
      */
     const val DEFAULT_ENDC: Boolean = true
+
+    /**
+     * Every combo key of [raw]'s LTE CA records that has a route table (one to five components), in record order
+     * (res_twca_routes.py combo_keys): what `targets = null` ([generate]) looks for in each donor.
+     */
+    fun comboKeys(raw: ByteArray): List<String> =
+        rrcRecords(raw).filter { components(it.bytes).size in TABLE_FOR_COMPONENTS }
+            .map { simpleLte(lteExpression(it.bytes)) }.distinct()
 
     /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
     private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
@@ -235,11 +244,14 @@ object RfCardGenerator {
      * left in [Result.unbuiltTargets]. Nothing is built only when no sub-variant is left. Never throws on card
      * content; the internal consistency checks of res_twca_routes.py still throw [IllegalStateException]: they mean
      * the port itself went wrong.
+     *
+     * [targets] null takes every combo the donors have ([comboKeys], res_twca_routes.py `--targets all`), and the
+     * EN-DC step then every band too instead of the Taiwan ones: whatever the phone card's paths can carry goes in.
      */
     fun generate(
         baseMbn: ByteArray,
         donorMbn: ByteArray,
-        targets: List<String> = DEFAULT_TARGETS,
+        targets: List<String>? = DEFAULT_TARGETS,
         ulCa: Boolean = DEFAULT_UL_CA,
         lowerMimo: Boolean = false,
         endc: Boolean = false,
@@ -249,7 +261,7 @@ object RfCardGenerator {
     fun generate(
         baseMbn: ByteArray,
         donors: List<Pair<String, ByteArray>>,
-        targets: List<String> = DEFAULT_TARGETS,
+        wanted: List<String>? = DEFAULT_TARGETS,
         ulCa: Boolean = DEFAULT_UL_CA,
         lowerMimo: Boolean = false,
         endc: Boolean = false,
@@ -261,17 +273,20 @@ object RfCardGenerator {
         val baseRows: LinkedHashMap<Int, List<List<Int>>>
         val baseResources: List<List<Int>>
         val baseLna: Map<Int, Set<Pair<Int, Int>>>
+        val targets: List<String>
         try {
             base = readCard(baseMbn)
-            donorCards = donors.map { (card, mbn) -> Donor(card, readCard(mbn).raw, ulCa, targets) }
+            val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
+            targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
+            donorCards = donorRaws.map { (card, raw) -> Donor(card, raw, ulCa, targets) }
             baseTables = routeNodeTables(base.raw)
             baseRows = routeFields(base.raw)
             baseResources = lteResources(base.raw)
             baseLna = lnaPorts(cardCmn(base))
         } catch (error: IllegalArgumentException) {
-            return rejected(targets, listOf("card could not be read: ${error.message}"))
+            return rejected(wanted.orEmpty(), listOf("card could not be read: ${error.message}"))
         } catch (error: java.util.zip.DataFormatException) {
-            return rejected(targets, listOf("card could not be decompressed: ${error.message}"))
+            return rejected(wanted.orEmpty(), listOf("card could not be decompressed: ${error.message}"))
         }
         // Descriptors are copied from the donor as they are, so they must be in the base card's layout ([RfDescriptor]).
         val baseSize = baseTables.descriptors.firstOrNull()?.bytes?.size
@@ -540,7 +555,11 @@ object RfCardGenerator {
             for (donor in donorCards) {
                 // A donor whose EN-DC step fails leaves only its EN-DC combos out: outRaw stays as it was before it.
                 val built = try {
-                    RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), lower = lowerMimo)
+                    if (wanted == null) {
+                        RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), null, null, lower = lowerMimo)
+                    } else {
+                        RfCardEndc.add(outRaw, base.raw, donor.raw, cardCmn(base), lower = lowerMimo)
+                    }
                 } catch (error: IllegalArgumentException) {
                     skipped[donor.card] = error.message.orEmpty()
                     continue
