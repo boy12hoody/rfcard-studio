@@ -20,6 +20,13 @@ searches `/vendor/firmware_mnt`). Each MBN is ELF32 with an MCFG segment holding
 
 Neither is in EFS by default. When **both** are, the modem reads them instead of the MBN's. One alone is ignored.
 
+The OnePlus 16 (SM8975) names its cards with a version, `rf_config_0601_0_0_0170.mbn`, and ships three of them twice:
+0650, 0651 and 0660 as `_0170` and `_0173`. Both versions carry the same `/rfc/0650_0_res.dat`. In PYB110's firmware
+one of each pair is a stub without a single combo or route (the modem's `mcfg_hw/rfs_config` folders list board
+numbers 173–180 for another product, which suggests the stubs belong to boards that use other cards). The app takes
+the version with the most LTE CA combos as the card (`RfCardPhone.pickVersion`). Which version the modem loads where
+both are complete has not been seen; this firmware has no such pair.
+
 ## The file format: one byte
 
 | | Layout |
@@ -131,9 +138,29 @@ leaves the modem up but without signal, and the modem still answers in that stat
   61 cards, 3,721 builds) and OnePlus 15R / Ace 6T (PLR110_16.0.10.500, SM8850, 20 cards, 400 builds), each card in
   turn as the phone's own, every other card as a donor, alone and merged. Every build passes the checks, and for every
   base the merged and best single build equal the Python tools' byte for byte.
-- OnePlus 16 (SM8975, `MPSS.KI.1.0`) is not supported: its route descriptors are 10 bytes instead of 12, and its card
-  files carry a version (`rf_config_0601_0_0_0170.mbn`), some cards in two.
+- OnePlus 16 (SM8975, PYB110, modem `MPSS.KI.1.0-02874.5`), checked offline the same way: 10 cards, 97 builds, every
+  one passes, and all of them that the Python tools rebuild (27) are byte for byte the same. See «The OnePlus 16
+  layout» below. Not written to a phone: whether its modem reads an EFS override the way the SM8750 one does is not
+  known.
 - The phone only advertises the new combos. Whether the network actually schedules them has not been checked.
 - The donor's front end differs from the base card's; the route matching is a structural inference, and the meaning of
   the rest of each descriptor has not been confirmed.
 - NR CA is left as it is, and so are EN-DC combos with contiguous NR carriers.
+
+## The OnePlus 16 layout
+
+SM8975 keeps the RES and cmn of the earlier cards, field for field, except in two places. Both were read off the stock
+cards, and `RfCardDescriptorTest` holds them to it: with the fields below, 93–100 % of each card's stock LTE CA records
+and 79–100 % of its EN-DC records find a route row of their own, the rates the 12-byte cards of the OnePlus 15R reach
+(92–100 % and 80–100 %; the rest are records such as class C whose row is two class A carriers). Read with the wrong
+layout, none would.
+
+- **Route descriptors are 10 bytes** (`RfDescriptor`). Band and direction stay in bytes 0–1. Byte 2 has the RX layers in
+  its low nibble (2 or 4) with 0x10 on the UL component; UL and DL bandwidth move to bytes 4–5 and 6–7; byte 8 is the
+  technology (2 LTE, 7 NR) shifted left by 5 with the UL class below it; byte 9 the DL class. Contiguous NR carriers
+  have 0x80 in byte 2 and 2 in the low bits of byte 3; there is no 5.66. The tables the app builds (36–44 for LTE CA,
+  100–106 for EN-DC) never use the extra direction bit and high code bits that tables 190–252 do.
+- **cmn path chains** are field 42 instead of 44 (43 / 44 became 41 / 42). The RFFE device table is unchanged.
+
+The RRC side (50-byte LTE records, NR band groups, EN-DC references and properties) is as before. A build never mixes
+the two layouts: a donor whose descriptors are not the phone card's size is refused.

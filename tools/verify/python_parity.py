@@ -24,9 +24,23 @@ TARGETS = ["8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C
 FLAGS = ["--ul-ca", "--lower-mimo", "--endc"]
 
 
+def card_file(rf, card):
+    """The card's MBN below rf. Of several versions (SM8975: rf_config_0650_0_0_0170.mbn and _0173.mbn) the one with
+    the most LTE combos, then the highest version, as the app picks it (RfCardPhone.pickVersion)."""
+    files = sorted(Path(rf).rglob(f"rf_config_{card}_0_0*.mbn"))
+    if len(files) == 1:
+        return str(files[0])
+    def combos(f):
+        try:
+            return len(read_card(f)["records"])
+        except Exception:
+            return -1
+    return str(max(files, key=lambda f: (combos(f), f.name)))
+
+
 def python_build(tools, rf, base, donors, work):
     out = Path(work) / f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}"
-    path = lambda c: str(next(Path(rf).rglob(f"rf_config_{c}_0_0.mbn")))
+    path = lambda c: card_file(rf, c)
     cmd = [sys.executable, str(Path(tools) / "res_twca_routes.py"), path(base), *map(path, donors),
            "--output-dir", str(out), "--targets", *TARGETS, *FLAGS]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -44,6 +58,9 @@ def main():
     ap.add_argument("--bases", default="6")
     ap.add_argument("--singles", action="store_true")
     args = ap.parse_args()
+    sys.path.insert(0, args.tools)
+    global read_card
+    from res_cht5cc import read_card
 
     rows = list(csv.DictReader(open(args.report), delimiter="\t"))
     by_base = {}

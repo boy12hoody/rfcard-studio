@@ -25,12 +25,12 @@ On a OnePlus 13 (card 0542) that is 132 → 186 LTE CA and 64 → 238 EN-DC comb
 | OnePlus 13 | SM8750 | Written and running on the phone (card 0542): 132 → 186 LTE CA, 64 → 238 EN-DC |
 | OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 203 LTE CA, 76 → 222 EN-DC |
 | OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
-| OnePlus 16 (PYB110) | SM8975 | Not supported: its RF cards use a new format |
+| OnePlus 16 (PYB110) | SM8975 | Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 184 LTE CA, 82 → 143 EN-DC. Which card the China model loads is not known yet |
 
-Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500), each
-card in turn as the phone's own and every other card as a source, alone and merged. Every build passes the app's
-checks, and the app's files are byte for byte those of the Python tools. Nothing was written to a phone, so whether
-the modem there takes the files is not known yet.
+Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500, and PYB110
+with modem MPSS.KI.1.0-02874.5), each card in turn as the phone's own and every other card as a source, alone and
+merged. Every build passes the app's checks, and the app's files are byte for byte those of the Python tools. Nothing
+was written to a phone, so whether the modem there takes the files is not known yet.
 
 ## Using it
 
