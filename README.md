@@ -1,86 +1,62 @@
-<div align="center">
+# RFCard Studio
 
-<a href="https://efira.app/#gh-light-mode-only"><img src=".github/assets/banner-light.svg" alt="Efira — Your network, in plain sight." width="305"></a><a href="https://efira.app/#gh-dark-mode-only"><img src=".github/assets/banner-dark.svg" alt="Efira — Your network, in plain sight." width="305"></a>
+[繁體中文](README.zh-TW.md)
 
-A mobile network monitor for Android that reads straight from the modem.
+Gives a rooted Qualcomm phone more LTE CA and EN-DC band combos, taken from the RF cards the phone already carries.
 
-[efira.app](https://efira.app) &nbsp;·&nbsp; [Download](https://github.com/reyzzxx/efira/releases/latest) &nbsp;·&nbsp; [Log viewer](viewer) &nbsp;·&nbsp; [What's new](CHANGELOG.md)
+<img src="docs/screenshot.png" alt="RFCard Studio on a OnePlus 13: RF card 0542 with 186 LTE CA and 238 EN-DC combos, the bands as contacts along the card's edge, and the added combos as coloured carrier strips" width="320">
 
-<br>
+A phone's modem firmware holds dozens of RF cards, one per board layout, and uses the one that matches the hardware.
+The China model's card often lists far fewer band combos than the international one. This app reads all of them,
+finds the combos your card lacks, keeps only those your hardware has the paths for, and writes the result where the
+modem looks first. The modem's own file is never touched: remove the override and everything is as it was.
 
-<a href="https://efira.app/#gh-light-mode-only"><img src=".github/assets/phones-light.webp" alt="Efira with root: 5G SA carrier aggregation carrier by carrier, the NR and LTE cell tables, a drive on the map" width="100%"></a><a href="https://efira.app/#gh-dark-mode-only"><img src=".github/assets/phones-dark.webp" alt="Efira with root: 5G SA carrier aggregation carrier by carrier, the NR and LTE cell tables, a drive on the map" width="100%"></a>
+On a OnePlus 13 (card 0542) that is 132 → 186 LTE CA and 64 → 238 EN-DC combos.
 
-</div>
+> [!WARNING]
+> Tried on one phone only: a OnePlus 13 with RF card 0542. A bad override can leave the phone without signal until
+> you remove it, which works from the app without signal. Let the app back up the modem partitions first. Whether a
+> network uses the added combos is up to the carrier.
 
-> [!NOTE]
-> Efira is in beta: some parts are unfinished, and you may run into bugs. Reports are welcome in
-> [Issues](https://github.com/reyzzxx/efira/issues).
+## Using it
 
-## What it reads
+You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or later.
 
-| With | Efira reads |
-|---|---|
-| **Root** | The modem's own diagnostics on Qualcomm, Samsung Exynos, Google Tensor and MediaTek |
-| **Shizuku** | More modem data and band locking, without root |
-| **Neither** | What Android reports, through [NetMonster Core](https://github.com/mroczis/netmonster-core) |
+1. Open the app and allow it root. The card shows what the modem uses now.
+2. Tap **Find combos**. Nothing is written yet. Tap the bands on the card's edge to see which combos have them.
+3. Tap **Write and restart the modem**. A backup of the modem partitions goes to `Download/RFCardStudio` first. Keep
+   it private: it holds the IMEI and the radio calibration.
 
-## Features
+To go back: settings (top right) → **Remove the override**.
 
-- Serving and neighbour cells for 2G, 3G, LTE and 5G NSA and SA, with every aggregated carrier on its own row.
-- With root, each carrier's configuration: bandwidth, bandwidth parts, TDD pattern, SSB, MIMO layers, modulation, MCS,
-  BLER and throughput.
-- LTE, NR and WCDMA RRC and NAS messages decoded field by field; handovers, radio link failures and RACH as events.
-- Charts, session recording and playback.
-- A map of the drive coloured by level or cell, with your own cell files ([CSV or CLF](android/docs/cell-file.md)) and
-  indoor floor plans.
-- Network type, band, channel and cell locks for each SIM, saved as templates.
-- UE capability, carrier aggregation combinations with their peak rates, the modem's NV items and EFS.
-- Speed tests (HTTP, FTP, iPerf, LibreSpeed) and scripted test sequences, calls included.
-- Home-screen widgets, a car mode, and full-page screenshots with cell IDs hidden.
+The app is in English, 繁體中文, 简体中文 and 日本語, and has no permissions: it never goes online.
 
-## Log viewer
+## How it works
 
-[`viewer/`](viewer) opens Efira's modem logs and iPhone baseband traces in a browser on your computer, using the app's
-own decoders.
-
-```bash
-viewer/run.sh                            # JDK 21, Python 3, the Android SDK
-cd viewer && docker compose up --build   # or Docker
-```
-
-Then open http://127.0.0.1:8792/viewer. Details are in [`viewer/README.md`](viewer/README.md).
-
-## Privacy
-
-There is no account. Logs, tracks and cell files stay on the phone unless you share them. The app goes online only for
-map tiles, speed tests, links you create and updates of official builds. A shared log can be an anonymous copy, with
-cell IDs masked, locations removed and dates shifted.
-
-## Build it
-
-You need JDK 21, the Android SDK with platform 37, and the NDK, which builds the root helpers.
-
-```bash
-git clone https://github.com/reyzzxx/efira.git
-cd efira/android
-./gradlew assembleDebug       # app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest
-```
-
-The SDK is found through `ANDROID_HOME` or `sdk.dir` in `android/local.properties`. Debug builds are a separate app,
-`com.efira.app.debug`, so they install next to an official build. On an emulator a debug build can play a scripted
-modem; see [android/README.md](android/README.md). Google satellite imagery is only in official builds; the other base
-maps work in any build.
+[docs/rf-card-override.md](docs/rf-card-override.md) describes the files, the checks every route passes, and how the
+source cards are merged. The generator is a Kotlin port of
+[qcom-rfcard-efs-override](https://github.com/jason5545/qcom-rfcard-efs-override), byte for byte the same output.
 
 | Path | Contents |
 |---|---|
-| [`android/app`](android/app) | The app: Kotlin, Jetpack Compose, MapLibre |
-| [`android/modemd`](android/modemd) | Root helpers in C that read each modem family's diagnostics |
-| [`android/docs`](android/docs) | File formats: cell files, TDD frames in peak rates |
-| [`android/tools/asn1`](android/tools/asn1) | The 3GPP RRC schemas used by the signalling decoder |
-| [`viewer`](viewer) | The web log viewer: a small Java service and its page |
+| [`app/…/rfcard`](app/src/main/java/im/hiroki/rfcardstudio/rfcard) | Reading RF cards and building the override |
+| [`app/…/modem`](app/src/main/java/im/hiroki/rfcardstudio/modem) | Root, the modem's file system, backup, restart |
+| [`app/…/ui`](app/src/main/java/im/hiroki/rfcardstudio/ui) | The interface (Jetpack Compose) |
+| [`helper`](helper) | The root helper in C. It can write only `/rfc/NNNN_0_res.dat` and `_0_cmn.dat` |
 
-## Licence
+## Building
 
-Efira is free software under the [GNU General Public License v3.0](LICENSE). Third-party libraries, data, fonts and
-icons it includes are listed with their licences in [`android/app/src/main/assets/licenses`](android/app/src/main/assets/licenses).
+JDK 21, the Android SDK with platform 37, and the NDK.
+
+```bash
+./gradlew assembleDebug       # app/build/outputs/apk/debug/
+./gradlew testDebugUnitTest   # RFCARD_FIXTURES=<folder> adds the tests against real cards
+cd helper && cc -I test/host -DNO_LIBDIAG -o /tmp/helper_test test/helper_test.c && /tmp/helper_test
+```
+
+## Credits and licence
+
+[GNU General Public License v3.0](LICENSE). This began as a fork of [Efira](https://github.com/reyzzxx/efira) by
+reyzzxx, a mobile network monitor; the part that talks to the modem comes from there. The fork with all of Efira is at
+the tag [`full-efira-fork`](../../tree/full-efira-fork). Band numbers are set in
+[Barlow Condensed](https://github.com/jpt/barlow) (SIL Open Font License).

@@ -1,7 +1,0 @@
-# What the viewer's image does not need from the repository (viewer/Dockerfile builds from it).
-.git
-**/.gradle
-**/.kotlin
-**/build
-android/local.properties
-.github

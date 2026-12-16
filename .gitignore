@@ -1,3 +1,20 @@
-.DS_Store
+# Gradle / Android Studio builds and caches
+.gradle/
+.kotlin/
+build/
+local.properties
 .idea/
 *.iml
+captures/
+helper/out/
+
+# The signing key and its passwords stay on the machine
+keystore.properties
+*.jks
+*.keystore
+
+# Built packages
+*.apk
+*.aab
+
+.DS_Store

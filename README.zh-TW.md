@@ -1,0 +1,36 @@
+# RFCard Studio
+
+[English](README.md)
+
+讓已 root 的 Qualcomm 手機多出更多 LTE CA 和 EN-DC 頻段組合，來源就是手機裡本來就有的 RF card。
+
+<img src="docs/screenshot.png" alt="OnePlus 13 上的 RFCard Studio：RF card 0542 有 186 組 LTE CA、238 組 EN-DC，頻段排在卡片底邊，新增的組合畫成彩色載波條" width="320">
+
+手機的數據機韌體裡有幾十張 RF card，每種電路板配置一張，數據機會用符合硬體的那一張。中國版手機的卡，列出的頻段組合往往比國際版少很多。這個 App 會讀出全部的卡，找出你這張缺少的組合，只留下硬體走得通的，再寫到數據機會優先讀取的位置。數據機本身的檔案不會被更動，移除覆寫檔就恢復原狀。
+
+在 OnePlus 13（RF card 0542）上，LTE CA 從 132 組變成 186 組，EN-DC 從 64 組變成 238 組。
+
+> [!WARNING]
+> 目前只在一支手機上試過：OnePlus 13，RF card 0542。覆寫檔如果有問題，手機可能沒有訊號，要移除後才會恢復；沒有訊號時也能在 App 裡移除。寫入前請先讓 App 備份數據機分割區。網路會不會用到新增的組合，由電信業者決定。
+
+## 使用方式
+
+需要 root（Magisk、KernelSU 或 APatch）、Qualcomm 數據機，以及 Android 12 以上。
+
+1. 打開 App，允許 root。卡片上顯示的是數據機目前使用的內容。
+2. 按「尋找組合」，這一步不會寫入任何東西。點卡片底邊的頻段，可以看哪些組合包含它。
+3. 按「寫入並重新啟動數據機」。App 會先把數據機分割區備份到 `Download/RFCardStudio`。備份內含 IMEI 和校正資料，請勿外流。
+
+要復原：右上角設定 →「移除覆寫檔」。
+
+App 有繁體中文、简体中文、日本語和 English，沒有要求任何權限，也不會連上網路。
+
+## 運作原理
+
+檔案格式、每條路由要通過的檢查、來源卡怎麼合併，都寫在 [docs/rf-card-override.md](docs/rf-card-override.md)（英文）。產生器是 [qcom-rfcard-efs-override](https://github.com/jason5545/qcom-rfcard-efs-override) 的 Kotlin 移植，輸出逐位元相同。
+
+建置方式和目錄說明請看 [README.md](README.md#building)。
+
+## 出處與授權
+
+採用 [GNU General Public License v3.0](LICENSE)。這個專案原本是 reyzzxx 的行動網路監測 App [Efira](https://github.com/reyzzxx/efira) 的 fork，跟數據機溝通的部分就是從那裡來的。保有完整 Efira 功能的版本在標籤 [`full-efira-fork`](../../tree/full-efira-fork)。頻段數字使用 [Barlow Condensed](https://github.com/jpt/barlow) 字型（SIL Open Font License）。

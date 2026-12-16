@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The app's palette, light theme. -->
-<resources>
-    <color name="app_background">#FAFCFE</color>
-    <color name="app_foreground">#04080C</color>
-    <color name="app_primary">#144E77</color>
-    <color name="icon_background">#144E77</color>
-</resources>

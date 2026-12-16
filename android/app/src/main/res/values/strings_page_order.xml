@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- «Modem»: a long press on the pager's dots. -->
-    <string name="page_order_title">Page order</string>
-    <string name="page_order_drag">Drag</string>
-    <string name="page_order_up">Move up</string>
-    <string name="page_order_down">Move down</string>
-</resources>

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- What the app's FileProvider may hand out: «Modem»'s logs (external app storage, or internal when there is none, and the saved ones in Documents), the debug archive, the combinations shared from Info and the map's track as CSV. -->
-<paths>
-    <external-files-path name="modem_logs" path="modem_logs/" />
-    <external-path name="documents" path="Documents/" />
-    <files-path name="modem_logs_internal" path="modem_logs/" />
-    <cache-path name="debug" path="debug/" />
-    <cache-path name="share" path="share/" />
-</paths>

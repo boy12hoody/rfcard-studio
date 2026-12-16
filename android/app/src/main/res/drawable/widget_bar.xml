@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- A level's bar's track (the modem's Bar): its fill is a picture over it, clipped to these corners (Android 12+). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="4dp" />
-    <solid android:color="@color/widget_track" />
-</shape>
