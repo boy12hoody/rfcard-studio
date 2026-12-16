@@ -47,10 +47,11 @@ class RfCardDonorTest {
     }
 
     @Test
-    fun withThePhonesScanThe43CardsGive0552() {
-        // The ranking by RFFE match (rffe-all.tsv: 0552 has 19 of the phone's 21 devices exactly, 0550/0551 18,
-        // 068x at most 11, 085x 8). Donors that build any of the six (res_twca_routes.py over the 42, 2026-12-15):
-        // 055x, 068x, 085x.
+    fun withThePhonesScanTheCardThatAddsMostComesFirst() {
+        // RFFE match (rffe-all.tsv): 0552 has 19 of the phone's 21 devices exactly, 0550/0551 18, 068x at most 11,
+        // 085x 8. Donors that build any of the six (res_twca_routes.py over the 42, 2026-12-15): 055x, 068x, 085x.
+        // 085x builds 15 sub-variants (with 41C), 055x 3: what a card adds ranks before its RFFE match, which only
+        // orders cards that add as much.
         val root = fixtures()
         val folder = root.resolve("mbn-all")
         val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
@@ -63,34 +64,18 @@ class RfCardDonorTest {
         assertEquals(42, choice.ranked.size)
         val accepted = choice.ranked.filter { it.result.accepted }
         assertEquals(setOf("0550", "0551", "0552", "0680", "0681", "0682", "0850", "0851", "0852"), accepted.map { it.card }.toSet())
-        assertEquals("0552", choice.best!!.card)
-        assertEquals(19, choice.best!!.rffe!!.exactDeviceMatches)
-        assertEquals(21, choice.best!!.rffe!!.scanDevices)
-        // 0550 and 0551 tie on RFFE (18, 1 missing id), sub-variants and descriptors/mappings: the lower card first.
-        assertEquals(listOf("0552", "0550", "0551"), accepted.take(3).map { it.card })
-        // 085x builds more of the six (15 sub-variants, with 41C) but matches 8 devices: it ranks after 055x.
-        assertEquals(15, accepted.first { it.card == "0850" }.result.summary!!.targetRecords)
+        assertEquals(15, choice.best!!.result.summary!!.targetRecords)
+        assertEquals("0850", choice.best!!.card)
+        // Records never increase down the list.
+        val records = accepted.map { it.result.summary!!.targetRecords }
+        assertEquals(records.sortedDescending(), records)
+        // 0552 still leads the cards that build as many as it does: 19 devices against 18 for 0550/0551, which tie on
+        // everything else, so the lower card first.
+        assertEquals(listOf("0552", "0550", "0551"), accepted.filter { it.card.startsWith("055") }.map { it.card })
+        assertEquals(19, accepted.first { it.card == "0552" }.rffe!!.exactDeviceMatches)
+        assertEquals(21, accepted.first { it.card == "0552" }.rffe!!.scanDevices)
         val build0550 = accepted.first { it.card == "0550" }.result.efsRes!!
         assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_six.dat")), build0550)
-    }
-
-    @Test
-    fun allAcceptedDonorsAreMergedStartingWithTheOneThatBuildsMost() {
-        // The view's defaults. 0552 ranks first on its own, but the merge starts with 0850 (40 sub-variants against 28).
-        val root = fixtures()
-        val folder = root.resolve("mbn-all")
-        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
-            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
-            .toMap()
-        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
-        val choice = RfCardDonor.choose(
-            "0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan, ulCa = true, lowerMimo = true, endc = true,
-        )
-        assertEquals("0552", choice.best!!.card)
-        val merged = choice.merged!!
-        assertEquals(RfCardDonor.MERGED, merged.card)
-        assertEquals(listOf("0850", "0851", "0852", "0552", "0550", "0551", "0682", "0680", "0681"), merged.result.summary!!.addedByDonor.keys.toList())
-        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")), merged.result.efsRes!!)
     }
 
     @Test

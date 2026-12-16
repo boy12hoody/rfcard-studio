@@ -2,21 +2,21 @@ package im.hiroki.rfcardstudio.rfcard
 
 /**
  * Picks the donor card for [RfCardGenerator] among the phone's other RF cards. Only cards that give a build (at least
- * one target sub-variant matched and routable on the phone's card) qualify. A donor's routes are laid out for the donor's own RF front
- * end, so among those the one whose RFFE device list is closest to what the phone's modem found comes first
- * ([RfCardRffe]); fewer appended descriptors and mappings only break ties.
+ * one target sub-variant matched and routable on the phone's card) qualify.
  *
- * Ranking an accepted candidate: most RFFE devices matching the phone's exactly, then fewest device ids the phone
- * has and the card lacks, then most sub-variants built, then fewest descriptors appended, fewest mappings appended,
- * lowest card id. On the
- * OnePlus 13 (card 0542, 43 cards) that is 0552: 19 of its 21 devices match, against 18 for 0550/0551.
+ * Ranking an accepted candidate: most sub-variants built, then most RFFE devices matching the phone's exactly
+ * ([RfCardRffe]), fewest device ids the phone has and the card lacks, fewest descriptors appended, fewest mappings
+ * appended, lowest card id. What a card adds leads because every route is translated to the phone card's own
+ * resources and checked against its cmn, whatever front end the donor was laid out for; the RFFE match only orders
+ * cards that add as much. Ranked the other way round, the closest front end won even when it added next to nothing:
+ * on the OnePlus 15 (card 0305, 61 cards, 2026-12-16; 0305's own cmn standing in for the scan) card 0307 matches 17
+ * of 0305's 21 devices but builds one sub-variant, against 51 for 0857 (10 of 21). On the OnePlus 13 (card 0542, 43 cards) 0850 comes first (40
+ * sub-variants with the view's defaults; its build ran on the phone, 2026-12-16), before 0552 (19 of 21 devices).
  * Without a readable scan the RFFE steps are left out and [Choice.scanProblem] says why.
  *
- * [Choice.merged] takes every accepted card at once: the one that builds most sub-variants first, the others only
- * for what is still missing ([RfCardGenerator.generate]). The RFFE match does not lead there: every route is
- * translated to the phone card's own resources, and the order only decides which donor's version of a shared
- * sub-variant is kept. On the OnePlus 13 that starts with 0850, the donor whose build ran on the phone, so the merged
- * build holds all of that one unchanged.
+ * [Choice.merged] takes every accepted card at once in that order: the first one whole, the others only for what is
+ * still missing ([RfCardGenerator.generate]), so the merged build starts with [Choice.best]. On the OnePlus 13 that
+ * is 0850, so the merged build holds all of its build unchanged.
  */
 object RfCardDonor {
 
@@ -78,19 +78,18 @@ object RfCardDonor {
             }
             Candidate(card, result, rffe, problem)
         }
-        // A candidate whose cmn did not parse ranks after every one that was compared.
+        // A candidate whose cmn did not parse ranks after every one that was compared and adds as much.
         val accepted = tried.filter { it.result.accepted }.sortedWith(
             compareBy<Candidate>(
+                { -it.result.summary!!.targetRecords },
                 { -(it.rffe?.exactDeviceMatches ?: -1) },
                 { it.rffe?.missingIds ?: Int.MAX_VALUE },
-                { -it.result.summary!!.targetRecords },
                 { it.result.summary!!.descriptorsAppended },
                 { it.result.summary!!.mappingsAppended },
                 { it.card },
             ),
         )
-        // sortedByDescending is stable: cards that build as many stay in the order they rank.
-        val order = accepted.sortedByDescending { it.result.summary!!.targetRecords }
+        val order = accepted
         val merged = if (order.size < 2) null else {
             val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc)
             if (result.accepted) Candidate(MERGED, result, null, null) else null

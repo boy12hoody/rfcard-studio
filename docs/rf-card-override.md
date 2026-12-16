@@ -69,18 +69,23 @@ TWM sites often carry B28 with B7, B3 or B1.
 
 ## Picking the donor
 
-Every card that gives at least one variant qualifies. Single donors are listed in this order, comparing the RFFE
-device list in each card's cmn with the devices the modem found on the RFFE buses (`/rfc/rffe_scan/rffe_scan.dat`), as
-`tools/rffe_parse.py` of the Python repo does (a device matches exactly when type, bus, maker, product, revision,
-default and assigned USID all agree):
+Every card that gives at least one variant qualifies. Single donors are listed in this order:
 
-1. most devices matching exactly (shown in the settings for a single card);
-2. fewest maker/product ids the phone has and the card lacks;
-3. most LTE variants built;
+1. most LTE variants built;
+2. most RFFE devices matching exactly (shown in the settings for a single card), comparing the RFFE device list in
+   each card's cmn with the devices the modem found on the RFFE buses (`/rfc/rffe_scan/rffe_scan.dat`), as
+   `tools/rffe_parse.py` of the Python repo does (a device matches exactly when type, bus, maker, product, revision,
+   default and assigned USID all agree);
+3. fewest maker/product ids the phone has and the card lacks;
 4. fewest route descriptors added, 5. fewest route mappings added, 6. the lowest card number.
 
-**All** merges them. It starts with the card that builds most LTE variants and takes from the others, in
-turn, only the variants still missing. Each donor is checked against the phone card as shipped, never against what an
+What a card adds comes before how close its front end is: every route is translated to the phone card's own
+resources and checked against its cmn anyway. The other way round, the closest front end won even when it added
+next to nothing. On the OnePlus 15 (card 0305) card 0307 matches 17 of 0305's 21 devices but builds one variant;
+0857 matches 10 and builds 51.
+
+**All** merges them in that order. It starts with the first card and takes from the others, in turn, only the
+variants still missing. Each donor is checked against the phone card as shipped, never against what an
 earlier donor added, so it holds nothing a single donor would not have been allowed. Where two donors route the same
 descriptors, the first one's row stays.
 
