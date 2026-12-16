@@ -17,8 +17,9 @@ The generator (`modem/qc/rfcard/`) is a Kotlin port of
 3. Tap **EFS** in the top row, then **RF card** at the end of the second row. It shows the card in use and whether
    `/rfc/<card>_0_res.dat` and `_0_cmn.dat` are there.
 4. Tap **Build**. The app reads every RF card in the modem partition and tries each as donor, which takes about
-   ten seconds on a OnePlus 13. Nothing is written yet. Each donor shows how many of the phone's RF front-end
-   devices it shares (`0552 · 19/21`); tap one to see its result.
+   ten seconds on a OnePlus 13. Nothing is written yet. **All together** is picked: it takes every combo any donor can
+   give. Each single donor shows how many of the phone's RF front-end devices it shares (`0552 · 19/21`); tap one to
+   see its result.
 5. Tap the lock in the title bar (**Unlock editing**) and take the partition backup it offers (**Back up first**).
    Keep a copy of the zip off the phone.
 6. First write the **stock pair** and tap **Restart the modem** in the row that appears. If both SIMs come back,
@@ -59,44 +60,62 @@ The res is a schema-less protobuf: field 7 holds the 50-byte LTE combo records, 
 modem has no route for is never advertised, so adding a combo means adding its route too.
 
 For each target combo, every variant of it in the donor card (UL on another component, other antennas) is matched to
-the donor's route row by the components' band, UL presence, DL MIMO and UL/DL bandwidth. Each variant must match
-**exactly one** row; a target the donor lacks, a variant with no row or with more than one, rejects the whole build
-and the view says why. The donor's descriptors are copied as they are: the new routes are the donor card's routes.
-The base card's records, rows and other fields are kept, in order; only appended to.
+the donor's route row by the components' band, UL presence, DL MIMO and UL/DL bandwidth, and must match **exactly
+one**. The route descriptor is copied; the RF resource behind it (field 5.31, the card's own path numbers) is not: it
+is translated to the phone card's own resources. A variant is left out, and listed with why, when its row is not
+unique, when a path has no counterpart on the phone card, when two bands would share a path or an LNA input, or when
+it pairs mid/high-band paths the phone card never routes together. The rest is built. The UL QAM index in a record is
+the card's own numbering too (0542 and 0850 write 1 and 3 where 055x and 068x write 2 and 5), so a donor record takes
+the phone card's. The base card's records, rows and other fields are kept; new rows go in where they sort.
+
+**Lower MIMO to fit** (on by default). A variant the phone card cannot route at four antennas is tried with the fewest
+mid/high bands at two. This is how B7 combos fit card 0542.
+
+**EN-DC combos** (on by default). Also adds the donor's EN-DC combos of the Taiwan bands, translated and checked the
+same way.
 
 **UL CA.** A variant with UL on two bands has no row with that exact signature: in the donor's rows only one
 component has direction code 2 (the UL path); the other keeps code 0 but carries a UL bandwidth, and the donor keeps
 one such row for each UL band that can take the UL path. With «Include UL CA» on (the default), such a variant takes
 all of those rows, and only when they are the clean set: each matching row has exactly one code-2 component, on a UL
-band, and together they cover each UL band once. Anything else still rejects the build. Off, a target with UL CA
-variants is rejected as before. On card 0550, 180 of its 184 UL CA records have exactly this shape (the other 4 put
+band, and together they cover each UL band once. Any other UL CA variant is left out, and all of them are with the
+switch off. On card 0550, 180 of its 184 UL CA records have exactly this shape (the other 4 put
 UL twice on one band and are not taken). The stock China card 0542 has no UL CA record at all, so these are the
 first UL CA routes in it.
 
 The default targets are the six Taiwan combos the override was first built with (`8A-7A-7A-3A-3A`,
 `7A-7A-3A-3A-1A`, `41C-28A-3A`, `41C-3A-1A`, `7A-3C-1A`, `8A-3C-1A`) and six B28 combos (`28A-7A-3A`,
 `28A-7A-1A`, `28A-3A-1A`, `28A-7A`, `28A-3A`, `28A-1A`): card 0542 has no LTE CA with B28 at all, while FET and
-TWM sites often carry B28 with B7, B3 or B1. On the OnePlus 13 with donor 0552 that is 132 → 184 LTE combos,
-14 of them UL CA.
+TWM sites often carry B28 with B7, B3 or B1.
 
 ## Picking the donor
 
-Only cards that route every variant of every target uniquely qualify. A donor's routes are laid out for the donor's
-own RF front end, so among those the app prefers the card whose front end is closest to this phone's. It compares
-the RFFE device list in each card's cmn with the devices the modem found on the RFFE buses
-(`/rfc/rffe_scan/rffe_scan.dat`), as `tools/rffe_parse.py` of the Python repo does: a device matches exactly when
-type, bus, maker, product, revision, default and assigned USID all agree. The order:
+Every card that gives at least one variant qualifies. Single donors are listed in this order, comparing the RFFE
+device list in each card's cmn with the devices the modem found on the RFFE buses (`/rfc/rffe_scan/rffe_scan.dat`), as
+`tools/rffe_parse.py` of the Python repo does (a device matches exactly when type, bus, maker, product, revision,
+default and assigned USID all agree):
 
 1. most devices matching exactly (the view shows it per card: "0552 · 19/21", matches of the devices the modem found);
 2. fewest maker/product ids the phone has and the card lacks;
-3. fewest route descriptors added, 4. fewest route mappings added, 5. the lowest card number.
+3. most LTE variants built;
+4. fewest route descriptors added, 5. fewest route mappings added, 6. the lowest card number.
 
 When the scan cannot be read, the RFFE steps are left out and the view says why.
 
-On the OnePlus 13 (card 0542, 43 cards), 8 cards route the six targets uniquely: 0550, 0551, 0552, 0681, 0682, 0850,
-0851, 0852. 0552 comes first (19 of 21 devices exact; 0550 and 0551 have 18, 068x at most 11, 085x 8). Card 0542
-with donor 0550 goes from 132 to 153 LTE CA combos, byte for byte the file the Python tool makes and the one tried on
-the phone. The build with 0552 has not been tried on the phone yet.
+**All together** merges them. It starts with the card that builds most LTE variants and takes from the others, in
+turn, only the variants still missing. Each donor is checked against the phone card as shipped, never against what an
+earlier donor added, so it holds nothing a single donor would not have been allowed. Where two donors route the same
+descriptors, the first one's row stays.
+
+With the default targets and switches on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
+
+| Donor | LTE CA | EN-DC |
+|---|---|---|
+| 0550, 0551, 0552 | 160 | 191 |
+| 0850 | 172 | 157 |
+| All together (0850, then 0852, 0552, 0682, 0680) | 186 | 238 |
+
+The merged file holds everything in the 0850 one, with the same routes; a test checks that.
 
 ## Flow
 
@@ -118,9 +137,9 @@ override and restarting the modem brings it back.
 
 ## Limits
 
-- Tried on one phone and one card only: OnePlus 13 (SM8750, OxygenOS 16.0.10.600), card 0542, donor 0550 (not yet
-  0552, the donor the app now picks first there). Other phones, firmware builds and cards may behave differently.
+- Tried on one phone and one card only: OnePlus 13 (SM8750, OxygenOS 16.0.10.600), card 0542, donor 0850 and
+  the merged build (2026-12-16), both without trouble. Other phones, firmware builds and cards may behave differently.
 - The phone only advertises the new combos. Whether the network actually schedules them has not been checked.
 - The donor's front end differs slightly from the base card's; the route matching is a structural inference, and the
   meaning of the rest of each descriptor has not been confirmed.
-- NR CA and EN-DC are left as they are.
+- NR CA is left as it is, and so are EN-DC combos with contiguous NR carriers.

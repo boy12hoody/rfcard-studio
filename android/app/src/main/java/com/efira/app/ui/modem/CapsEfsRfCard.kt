@@ -189,7 +189,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
                 buildError = null
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { readCards(forCard, withDonors = true, scan, scanProblem) } }
-                        .onSuccess { read = it; donor = it.choice?.best?.card }
+                        .onSuccess { read = it; donor = (it.choice?.merged ?: it.choice?.best)?.card }
                         .onFailure { read = null; donor = null; buildError = it.message ?: it.javaClass.simpleName }
                     building = false
                 }
@@ -200,7 +200,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         // The build: the donor (others that work can be picked), its summary or why nothing was built.
         val built = read?.takeIf { it.card == active }
         val choice = built?.choice
-        val picked = choice?.ranked?.firstOrNull { it.card == donor }
+        val picked = choice?.merged?.takeIf { it.card == donor } ?: choice?.ranked?.firstOrNull { it.card == donor }
         if (choice != null) {
             val accepted = choice.ranked.filter { it.result.accepted }
             if (accepted.isEmpty()) {
@@ -213,12 +213,16 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
             } else {
                 Text(stringResource(R.string.efs_rfcard_donor), style = AppType.smMedium, color = colors.foreground, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
                 FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    choice.merged?.let { merged ->
+                        ChoicePill(merged.card == donor, stringResource(R.string.efs_rfcard_donor_merged), { donor = merged.card })
+                    }
                     for (candidate in accepted) {
                         val rffe = candidate.rffe
                         val label = if (rffe != null) stringResource(R.string.efs_rfcard_donor_rffe, candidate.card, rffe.exactDeviceMatches, rffe.scanDevices) else candidate.card
                         ChoicePill(candidate.card == donor, label, { donor = candidate.card })
                     }
                 }
+                if (choice.merged != null) EfsNote(stringResource(R.string.efs_rfcard_donor_merged_note))
                 val scanProblem = choice.scanProblem
                 if (scanProblem == null) {
                     EfsNote(stringResource(R.string.efs_rfcard_donor_note, accepted.size, choice.ranked.size))
@@ -247,8 +251,8 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
             SmallButton(stringResource(R.string.efs_rfcard_write_modified), enabled = editor.unlocked && !editor.busy && active != null && modified != null) {
                 val forCard = active ?: return@SmallButton
                 val result = modified ?: return@SmallButton
-                val base = built.base
-                val donorCard = picked.card
+                val base = built?.base ?: return@SmallButton
+                val donorCard = if (picked.card == RfCardDonor.MERGED) donorsOf(picked).joinToString(" + ") else picked.card
                 editor.run(context.getString(R.string.efs_rfcard_wrote_modified, forCard, donorCard), { look() }) {
                     val (_, cmn) = stockPair(base, forCard)
                     val res = result.efsRes!!
@@ -296,6 +300,12 @@ private fun Line(label: String, value: String) {
 private fun present(stat: EfsStat?): String =
     if (stat == null) stringResource(R.string.efs_rfcard_absent) else stringResource(R.string.efs_rfcard_present, stat.size)
 
+/** The cards a merged build took anything from, in the order they were used. */
+private fun donorsOf(candidate: RfCardDonor.Candidate): List<String> {
+    val summary = candidate.result.summary ?: return emptyList()
+    return summary.addedByDonor.keys.filter { (summary.addedByDonor[it] ?: 0) + (summary.endc?.addedByDonor?.get(it) ?: 0) > 0 }
+}
+
 @Composable
 private fun BuildSummary(candidate: RfCardDonor.Candidate) {
     val colors = appColors
@@ -303,6 +313,11 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
     val result = candidate.result
     val summary = result.summary ?: return
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        if (candidate.card == RfCardDonor.MERGED) {
+            for (card in donorsOf(candidate)) {
+                Line(card, stringResource(R.string.efs_rfcard_donor_gave, summary.addedByDonor[card] ?: 0, summary.endc?.addedByDonor?.get(card) ?: 0))
+            }
+        }
         Line("LTE CA", stringResource(R.string.efs_rfcard_arrow, summary.lteBefore, summary.lteAfter))
         Line(stringResource(R.string.efs_rfcard_descriptors), stringResource(R.string.efs_rfcard_arrow, summary.descriptorsBefore, summary.descriptorsAfter))
         Line(stringResource(R.string.efs_rfcard_mappings), stringResource(R.string.efs_rfcard_arrow, summary.mappingsBefore, summary.mappingsAfter))

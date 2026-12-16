@@ -95,7 +95,7 @@ class RfCardEndcTest {
     @Test
     fun donor0550MatchesPython() = assertMatchesPython(
         build(donor0550()), "expected/0542_0_res_endc.dat", "expected/summary_endc.json",
-        "693e46ae0beffa70c5396e26f842ca7f57fbd79451ba52b7666134048a980801",
+        "4c1302fa896ab0b2f79d1c0205f00745fb440c3c29aea27d2c7231fe6a1efb34",
     )
 
     @Test
@@ -131,5 +131,55 @@ class RfCardEndcTest {
                 }
             }
         }
+    }
+
+    /** The donors in the order [RfCardDonor] merges them on the OnePlus 13. */
+    private val mergeOrder = listOf("0850", "0851", "0852", "0552", "0550", "0551", "0682", "0680", "0681")
+
+    private fun merged() = RfCardGenerator.generate(
+        fixture("mbn/rf_config_0542_0_0.mbn"), mergeOrder.map { it to fixture("mbn-all/rf_config_${it}_0_0.mbn") },
+        all, ulCa = true, lowerMimo = true, endc = true,
+    )
+
+    @Test
+    fun allDonorsTogetherMatchPython() {
+        val result = merged()
+        assertMatchesPython(
+            result, "expected/0542_0_res_merged.dat", "expected/summary_merged.json",
+            "d9f3f2d9a86b661887109822efdec9321dc7cfd86406d62ae84334e9c37477ba",
+        )
+        val summary = result.summary!!
+        assertEquals(186, summary.lteAfter)
+        assertEquals(238, summary.endc!!.endcAfter)
+        assertEquals(mapOf("0850" to 40, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
+        assertEquals(mapOf("0850" to 93, "0852" to 9, "0552" to 55, "0682" to 16, "0680" to 1), summary.endc!!.addedByDonor.filterValues { it > 0 })
+        assertTrue(summary.endc!!.skippedDonors.isEmpty())
+    }
+
+    @Test
+    fun theMergedBuildHoldsTheOneThatRanOnThePhoneUnchanged() {
+        // Donor 0850 alone (EFS 23f84ce0…) ran on the phone: its records are all there, and each of its route rows is
+        // still the first (and only) one for its descriptors.
+        val ran = build(donor0850()).raw!!
+        val all = merged().raw!!
+        val records = rrcRecords(all)
+        assertTrue(records.containsAll(rrcRecords(ran)))
+        assertEquals("one sub-variant twice", records.size, records.map { lteExpression(it.bytes) }.distinct().size)
+        fun rows(raw: ByteArray) = RfCardEndc.Card(raw).let { card ->
+            card.rows.flatMap { (number, table) ->
+                table.map { row -> card.components(row).let { c -> (number to c.map { it.descriptor }) to c.map { it.resources } } }
+            }
+        }
+        val mergedRows = rows(all)
+        assertEquals("two rows for the same descriptors", mergedRows.size, mergedRows.map { it.first }.distinct().size)
+        val byDescriptors = mergedRows.toMap()
+        for ((key, resources) in rows(ran)) assertEquals(resources, byDescriptors[key])
+    }
+
+    @Test
+    fun aDonorRecordTakesTheBaseCardsUlQamIndex() {
+        // 0542 writes 1 on a class A UL and 3 on class C; 0552 and 0680 write 2 and 5, which are their own indexes.
+        val used = rrcRecords(merged().raw!!).flatMap { components(it.bytes) }.filter { it.ulClass != 0 }.map { it.ulClass to it.qam }.toSet()
+        assertEquals(setOf(1 to 1, 3 to 3), used)
     }
 }

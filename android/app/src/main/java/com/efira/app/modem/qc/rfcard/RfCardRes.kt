@@ -125,6 +125,31 @@ private fun rrcSlot(record: ByteArray, index: Int): RrcComponent {
 fun components(record: ByteArray): List<RrcComponent> =
     (0 until 6).map { rrcSlot(record, it) }.filter { it.band != 0 }
 
+/**
+ * (UL class, UL antennas) → the UL QAM index the card's own [records] use, for those with only one (res_twca_routes.py
+ * ul_qam_indexes). Byte 6 of a component is an index of the card's own: 0542 and 0850 write 1 on every class A UL and
+ * 3 on class C, the 055x and 068x cards 2 and 5. A donor record therefore takes the base card's index; left as they
+ * are, one sub-variant from two donors would also look like two.
+ */
+internal fun ulQamIndexes(records: List<ByteKey>): Map<Pair<Int, Int>, Int> {
+    val seen = LinkedHashMap<Pair<Int, Int>, MutableSet<Int>>()
+    for (record in records) for (c in components(record.bytes)) {
+        if (c.ulClass != 0) seen.getOrPut(c.ulClass to c.ulAnt) { HashSet() }.add(c.qam)
+    }
+    return seen.filterValues { it.size == 1 }.mapValues { it.value.single() }
+}
+
+/** The record with the base card's UL QAM indexes; null when the base has none for one of its ULs (with_base_qam). */
+internal fun withBaseQam(record: ByteKey, indexes: Map<Pair<Int, Int>, Int>): ByteKey? {
+    val out = record.bytes.copyOf()
+    for (i in 0 until 6) {
+        val c = rrcSlot(record.bytes, i)
+        if (c.band == 0 || c.ulClass == 0) continue
+        out[2 + 8 * i + 6] = (indexes[c.ulClass to c.ulAnt] ?: return null).toByte()
+    }
+    return ByteKey(out)
+}
+
 /** The readable form of a combo record (res_cht5cc.py lte_expression): "B41C[8];A[1]+B28A[2]+B3A[3]". */
 fun lteExpression(record: ByteArray): String = components(record).joinToString("+") { c ->
     buildString {

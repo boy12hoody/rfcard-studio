@@ -147,7 +147,7 @@
     <string name="efs_rfcard_lower_mimo_hint">When the phone card cannot route a sub-variant at four antennas, build it with those bands at two instead: a combo record made here, not the donor\'s. This is how B7 combos fit card 0542. Ran on one OnePlus 13 without a modem crash; no B7 combo seen in use yet.</string>
     <string name="efs_rfcard_lowered_line">Lowered MIMO</string>
     <string name="efs_rfcard_endc">EN-DC combos (experimental)</string>
-    <string name="efs_rfcard_endc_hint">Also add the donor\'s EN-DC combos of the Taiwan bands (LTE 1/3/7/8/28/38/41, NR 1/3/28/78) the phone card lacks, each route translated to the phone card\'s own receive paths. With n78 the networks schedule EN-DC almost always, so this is where the extra carriers get used. With «Lower MIMO to fit», B7 at two antennas too. Not run on a phone yet.</string>
+    <string name="efs_rfcard_endc_hint">Also add the donor\'s EN-DC combos of the Taiwan bands (LTE 1/3/7/8/28/38/41, NR 1/3/28/78) the phone card lacks, each route translated to the phone card\'s own receive paths. With n78 the networks schedule EN-DC almost always, so this is where the extra carriers get used. With «Lower MIMO to fit», B7 at two antennas too. Ran on one OnePlus 13 without trouble.</string>
     <string name="efs_rfcard_endc_line">EN-DC</string>
     <string name="efs_rfcard_endc_lowered">EN-DC lowered MIMO</string>
     <string name="efs_rfcard_endc_left_out">EN-DC left out: %1$d</string>
@@ -155,11 +155,14 @@
     <string name="efs_rfcard_ul_ca_value">%1$d records · %2$d route rows</string>
     <string name="efs_rfcard_build">Build</string>
     <string name="efs_rfcard_no_mbn">No RF card file for card %1$s on this phone.</string>
-    <string name="efs_rfcard_no_donor">No card on this phone can give every combo a unique route (%1$d tried):</string>
+    <string name="efs_rfcard_no_donor">No card on this phone can give any of the combos a route (%1$d tried):</string>
     <string name="efs_rfcard_more">and %1$d more</string>
     <string name="efs_rfcard_donor">Donor card</string>
-    <string name="efs_rfcard_donor_note">%1$d of %2$d cards route every combo uniquely. First the one whose RF front end is closest to this phone\'s: most RFFE devices exactly as the modem found them (shown as matches/devices found), then fewest device ids missing, then fewest route descriptors added.</string>
-    <string name="efs_rfcard_donor_note_noscan">%1$d of %2$d cards route every combo uniquely. First the one that adds the fewest route descriptors.</string>
+    <string name="efs_rfcard_donor_merged">All together</string>
+    <string name="efs_rfcard_donor_merged_note">All together starts with the card that builds most and takes from the others only what is still missing. Every route is checked against the phone card as with one donor.</string>
+    <string name="efs_rfcard_donor_gave">LTE +%1$d · EN-DC +%2$d</string>
+    <string name="efs_rfcard_donor_note">%1$d of %2$d cards can give at least one of the combos. First the one whose RF front end is closest to this phone\'s: most RFFE devices exactly as the modem found them (shown as matches/devices found), then fewest device ids missing, then most sub-variants built.</string>
+    <string name="efs_rfcard_donor_note_noscan">%1$d of %2$d cards can give at least one of the combos. First the one that builds most sub-variants.</string>
     <string name="efs_rfcard_donor_rffe">%1$s · %2$d/%3$d</string>
     <string name="efs_rfcard_scan_absent">/rfc/rffe_scan/rffe_scan.dat is not there</string>
     <string name="efs_rfcard_scan_unused">The RF front ends were not compared: %1$s.</string>

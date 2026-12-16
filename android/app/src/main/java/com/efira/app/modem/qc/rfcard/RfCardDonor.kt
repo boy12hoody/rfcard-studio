@@ -11,6 +11,12 @@ package com.efira.app.modem.qc.rfcard
  * lowest card id. On the
  * OnePlus 13 (card 0542, 43 cards) that is 0552: 19 of its 21 devices match, against 18 for 0550/0551.
  * Without a readable scan the RFFE steps are left out and [Choice.scanProblem] says why.
+ *
+ * [Choice.merged] takes every accepted card at once: the one that builds most sub-variants first, the others only
+ * for what is still missing ([RfCardGenerator.generate]). The RFFE match does not lead there: every route is
+ * translated to the phone card's own resources, and the order only decides which donor's version of a shared
+ * sub-variant is kept. On the OnePlus 13 that starts with 0850, the donor whose build ran on the phone, so the merged
+ * build holds all of that one unchanged.
  */
 object RfCardDonor {
 
@@ -24,7 +30,12 @@ object RfCardDonor {
         val ranked: List<Candidate>,
         /** Why the RFFE match was left out of the ranking; null when the scan was read. */
         val scanProblem: String?,
+        /** The build from all accepted donors together ([MERGED]); null when fewer than two were accepted. */
+        val merged: Candidate? = null,
     )
+
+    /** The [Candidate.card] of [Choice.merged]. */
+    const val MERGED = "merged"
 
     /**
      * Builds [base] with each candidate (card id → MBN bytes, the base's own card left out) and ranks the accepted
@@ -78,6 +89,12 @@ object RfCardDonor {
                 { it.card },
             ),
         )
-        return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem)
+        // sortedByDescending is stable: cards that build as many stay in the order they rank.
+        val order = accepted.sortedByDescending { it.result.summary!!.targetRecords }
+        val merged = if (order.size < 2) null else {
+            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc)
+            if (result.accepted) Candidate(MERGED, result, null, null) else null
+        }
+        return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem, merged)
     }
 }

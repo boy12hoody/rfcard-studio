@@ -624,6 +624,8 @@ object RfCardEndc {
         val donorRow: Int,
         val finalRow: Int,
         val loweredBands: List<Int>,
+        /** The donor it came from in a merged build ([mergeSummaries]); empty otherwise. */
+        val donorCard: String = "",
     )
 
     class Dropped(val target: String, val donorRecordIndex: Int, val expression: String, val reason: String) {
@@ -648,7 +650,54 @@ object RfCardEndc {
         val nrResourcesAfter: Int = 0,
         val descriptorsAfter: Int = 0,
         val mappingsAfter: Int = 0,
+        /** Donor → records it added, in a merged build. */
+        val addedByDonor: Map<String, Int> = emptyMap(),
+        /** Donor → why its EN-DC combos were left out of a merged build. */
+        val skippedDonors: Map<String, String> = emptyMap(),
     )
+
+    /**
+     * [add]'s reports of several donors, in the order they ran, as one (res_endc.py merge_endc_reports); a single one
+     * is returned as it is. A record left out with one donor counts once, and not at all when another donor gave it.
+     */
+    fun mergeSummaries(reports: List<Pair<String, Summary>>, skipped: Map<String, String> = emptyMap()): Summary {
+        if (reports.size == 1 && skipped.isEmpty()) return reports[0].second
+        val first = reports.first().second
+        val last = reports.lastOrNull { it.second.endcAdded > 0 }?.second ?: first
+        val targets = LinkedHashMap<String, MutableList<Variant>>()
+        val rows = java.util.TreeMap<Int, Int>()
+        for ((card, report) in reports) {
+            for ((target, variants) in report.targets) {
+                targets.getOrPut(target) { mutableListOf() }.addAll(
+                    variants.map { Variant(it.donorRecordIndex, it.rrcExpression, it.field, it.donorRow, it.finalRow, it.loweredBands, card) },
+                )
+            }
+            report.routeRowsAppended.forEach { (number, count) -> rows[number] = (rows[number] ?: 0) + count }
+        }
+        val built = targets.values.flatten().map { it.rrcExpression }.toSet()
+        return Summary(
+            endcBefore = first.endcBefore,
+            endcAdded = reports.sumOf { it.second.endcAdded },
+            endcAfter = last.endcAfter,
+            loweredRecords = reports.sumOf { it.second.loweredRecords },
+            targets = targets,
+            dropped = reports.flatMap { it.second.dropped }.filter { it.expression !in built && it.reason != ALREADY_THERE }.distinctBy { it.expression },
+            routeRowsAppended = rows,
+            bandGroupsBefore = first.bandGroupsBefore,
+            bandGroupsAfter = last.bandGroupsAfter,
+            propertiesBefore = first.propertiesBefore,
+            propertiesAfter = last.propertiesAfter,
+            lteResourcesAfter = last.lteResourcesAfter,
+            nrResourcesBefore = first.nrResourcesBefore,
+            nrResourcesAfter = last.nrResourcesAfter,
+            descriptorsAfter = last.descriptorsAfter,
+            mappingsAfter = last.mappingsAfter,
+            addedByDonor = reports.associateTo(LinkedHashMap()) { it.first to it.second.endcAdded },
+            skippedDonors = skipped,
+        )
+    }
+
+    private const val ALREADY_THERE = "lowered to a sub-variant that is already there"
 
     private class Planned(
         val target: String,
@@ -691,7 +740,12 @@ object RfCardEndc {
         val translator = Translator(stock, donor, cmnRaw)
 
         val baseRecords = rrc.refs.indices.map { rrc.record(it) }
-        val baseNames = baseRecords.map { recordName(it.first) }.toSet()
+        // With several donors, [raw] already has what the earlier ones added: those records are skipped one by one,
+        // while a combo the base card shipped with is left as it is.
+        val stockRrc = Rrc(field(protobufFields(stockRaw), 7).valueBytes)
+        val stockRecords = stockRrc.refs.indices.map { stockRrc.record(it) }
+        val baseNames = stockRecords.map { recordName(it.first) }.toSet()
+        val earlierSigs = baseRecords.drop(stockRecords.size).map { r -> sortedSignature(r.first.map(::bgSignature)) }.toSet()
         val baseSigs = baseRecords.map { r -> sortedSignature(r.first.map(::bgSignature)) }.toSet()
         val donorIndex = HashMap<Pair<Int, List<List<Int>>>, MutableList<Int>>()
         for (number in ENDC_FIELDS) {
@@ -721,6 +775,7 @@ object RfCardEndc {
             }
             val number = ENDC_TABLE_FOR_COMPONENTS[bgs.size]
             var signature = sortedSignature(bgs.map(::bgSignature))
+            if (signature in earlierSigs) continue
             val hits = if (number == null) emptyList() else donorIndex[number to signature] ?: emptyList()
             if (hits.size != 1) {
                 drop("${if (hits.isEmpty()) "no" else hits.size.toString()} donor rows match")
@@ -755,7 +810,7 @@ object RfCardEndc {
                 signature = sortedSignature(newBgs.map(::bgSignature))
             }
             if (signature in baseSigs || signature in addedSigs) {
-                drop("lowered to a sub-variant that is already there")
+                drop(ALREADY_THERE)
                 continue
             }
             addedSigs.add(signature)
@@ -872,7 +927,7 @@ object RfCardEndc {
                 }
                 indexOf(bgList, bgLookup, bg)
             }
-            val ref = referenceProperty(plan.bgs, baseRecords).bytes
+            val ref = referenceProperty(plan.bgs, stockRecords).bytes
             val prop = ByteKey(plan.prop.bytes.copyOfRange(0, 4) + ref.copyOfRange(4, 10) + plan.prop.bytes.copyOfRange(10, 12))
             val propIndex = indexOf(props, propLookup, prop)
             val segment = segments.getOrPut(ids.size) { mutableListOf() }

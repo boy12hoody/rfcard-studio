@@ -75,6 +75,25 @@ class RfCardDonorTest {
     }
 
     @Test
+    fun allAcceptedDonorsAreMergedStartingWithTheOneThatBuildsMost() {
+        // The view's defaults. 0552 ranks first on its own, but the merge starts with 0850 (40 sub-variants against 28).
+        val root = fixtures()
+        val folder = root.resolve("mbn-all")
+        val cards = Files.list(folder).use { stream -> stream.map { it.fileName.toString() }.toList() }
+            .mapNotNull { name -> RfCardPhone.cardOf(name)?.let { it to Files.readAllBytes(folder.resolve(name)) } }
+            .toMap()
+        val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
+        val choice = RfCardDonor.choose(
+            "0542", cards.getValue("0542"), cards, RfCardGenerator.DEFAULT_TARGETS, scan, ulCa = true, lowerMimo = true, endc = true,
+        )
+        assertEquals("0552", choice.best!!.card)
+        val merged = choice.merged!!
+        assertEquals(RfCardDonor.MERGED, merged.card)
+        assertEquals(listOf("0850", "0851", "0852", "0552", "0550", "0551", "0682", "0680", "0681"), merged.result.summary!!.addedByDonor.keys.toList())
+        assertArrayEquals(Files.readAllBytes(root.resolve("expected/0542_0_res_merged.dat")), merged.result.efsRes!!)
+    }
+
+    @Test
     fun withB28AndUlCaThePhonesScanStillGives0552() {
         // The view's defaults (the six plus the B28 combos, UL CA on). 0552 still has the best RFFE match, and its
         // build is res_twca_routes.py --ul-ca's, the same file as with 0550 (EFS layout SHA-256 from the Python run).
@@ -86,7 +105,7 @@ class RfCardDonorTest {
         val scan = Files.readAllBytes(root.resolve("rffe_scan.dat"))
         val choice = RfCardDonor.choose("0542", cards.getValue("0542"), cards, RfCardGenerator.ORIGINAL_TARGETS + RfCardGenerator.B28_TARGETS, scan, ulCa = true)
         assertEquals(listOf("0552", "0550", "0551"), choice.ranked.filter { it.result.accepted }.map { it.card })
-        assertEquals("f9d55cb85cf60bc54d9256fe4e52a4cd1cb48bc4ead39cdf71469a3d08ef2761", sha256Hex(choice.best!!.result.efsRes!!))
+        assertEquals("f0011eb350d212a2da6243eb5000f794af5932a5e14b449f3504c094d2cccd12", sha256Hex(choice.best!!.result.efsRes!!))
     }
 
     @Test
@@ -105,6 +124,7 @@ class RfCardDonorTest {
     fun noAcceptedDonorMeansNoChoice() {
         val choice = RfCardDonor.choose("0542", byteArrayOf(1), mapOf("0542" to byteArrayOf(1), "0550" to byteArrayOf(2)), RfCardGenerator.ORIGINAL_TARGETS)
         assertNull(choice.best)
+        assertNull(choice.merged)
         assertEquals(listOf("0550"), choice.ranked.map { it.card })
     }
 
