@@ -29,9 +29,9 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 | Phone | Chip | Status |
 |---|---|---|
 | OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500) |
-| OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1100 LTE CA, 76 → 403 EN-DC |
+| OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1100 LTE CA, 76 → 582 EN-DC |
 | OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
-| OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 449 LTE CA, 82 → 244 EN-DC. Which card the China model loads is not known yet |
+| OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 427 LTE CA, 82 → 531 EN-DC. Which card the China model loads is not known yet |
 
 Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500, and PYB110
 with modem MPSS.KI.1.0-02874.5; the OnePlus 13's from CPH2653), each card in turn as the phone's own and every other card as a source, alone and
