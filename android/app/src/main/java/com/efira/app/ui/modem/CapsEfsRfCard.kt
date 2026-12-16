@@ -76,6 +76,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
     var targetsText by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_TARGETS.joinToString(", ")) }
     var ulCa by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_UL_CA) }
     var lowerMimo by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_LOWER_MIMO) }
+    var endc by rememberSaveable { mutableStateOf(RfCardGenerator.DEFAULT_ENDC) }
     var read by remember { mutableStateOf<RfCardRead?>(null) }
     var donor by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
@@ -114,7 +115,7 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         val paths = if (withDonors) listed.values else listOf(basePath)
         val mbns = RfCardPhone.read(paths)
         val base = mbns.getValue(basePath)
-        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem, ulCa, lowerMimo) else null
+        val choice = if (withDonors) RfCardDonor.choose(active, base, listed.mapValues { mbns.getValue(it.value) }, targets, scan, scanProblem, ulCa, lowerMimo, endc) else null
         return RfCardRead(active, base, choice)
     }
 
@@ -170,6 +171,11 @@ internal fun ColumnScope.EfsRfCard(modem: ModemMonitor, visible: Boolean, editor
         }
         SwitchRow(stringResource(R.string.efs_rfcard_lower_mimo), stringResource(R.string.efs_rfcard_lower_mimo_hint), lowerMimo, enabled = !building) {
             lowerMimo = it
+            read = null
+            donor = null
+        }
+        SwitchRow(stringResource(R.string.efs_rfcard_endc), stringResource(R.string.efs_rfcard_endc_hint), endc, enabled = !building) {
+            endc = it
             read = null
             donor = null
         }
@@ -312,6 +318,16 @@ private fun BuildSummary(candidate: RfCardDonor.Candidate) {
         }
         if (summary.resourcesAppended > 0) {
             Line(stringResource(R.string.efs_rfcard_resources), stringResource(R.string.efs_rfcard_arrow, summary.resourcesBefore, summary.resourcesAfter))
+        }
+        summary.endc?.let { e ->
+            Line(stringResource(R.string.efs_rfcard_endc_line), stringResource(R.string.efs_rfcard_arrow, e.endcBefore, e.endcAfter))
+            if (e.loweredRecords > 0) Line(stringResource(R.string.efs_rfcard_endc_lowered), e.loweredRecords.toString())
+            if (e.dropped.isNotEmpty()) {
+                val reasons = e.dropped.groupingBy { it.reason.replace(LEFT_OUT_NUMBER, "#") }.eachCount()
+                EfsNote(stringResource(R.string.efs_rfcard_endc_left_out, e.dropped.size) + "\n" +
+                    reasons.entries.sortedByDescending { it.value }.joinToString("\n") { (reason, count) -> "$count × $reason" })
+            }
+            if (e.targets.isNotEmpty()) EfsNote(e.targets.entries.joinToString(", ") { (target, variants) -> "$target ×${variants.size}" })
         }
         Line(stringResource(R.string.efs_rfcard_size), stringResource(R.string.efs_rfcard_bytes, result.efsRes!!.size))
         if (result.unbuiltTargets.isNotEmpty() || result.missingTargets.isNotEmpty()) {

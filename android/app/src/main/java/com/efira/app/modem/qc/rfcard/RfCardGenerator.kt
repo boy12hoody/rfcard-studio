@@ -56,6 +56,14 @@ object RfCardGenerator {
      */
     const val DEFAULT_LOWER_MIMO: Boolean = true
 
+    /**
+     * What the RF card view starts «EN-DC» at: on. Every EN-DC combo of the Taiwan bands ([RfCardEndc.DEFAULT_LTE_BANDS],
+     * [RfCardEndc.DEFAULT_NR_BANDS]) the donor has and the base lacks, translated as [RfCardEndc] does; with «Lower
+     * MIMO to fit» B7 ones too. With n78 the networks schedule EN-DC almost always, so the LTE combos above alone are
+     * rarely used (telecom-watch, 2026-12-15/16). [generate] adds none unless asked.
+     */
+    const val DEFAULT_ENDC: Boolean = true
+
     /** A combo key as res_cht5cc.py simple_lte writes it: band and class letter per component, "41C-28A-3A". */
     private val TARGET = Regex("""\d+[A-Z](-\d+[A-Z])*""")
 
@@ -127,6 +135,8 @@ object RfCardGenerator {
         val resourcesAfter: Int = 0,
         /** Sub-variants built with lowered MIMO: RRC records made here, not the donor's (summary "lowered_records"). */
         val loweredRecords: Int = 0,
+        /** The EN-DC step's report (summary "endc"), when it ran. */
+        val endc: RfCardEndc.Summary? = null,
     ) {
         val descriptorsAppended: Int get() = descriptorsAfter - descriptorsBefore
         val mappingsAppended: Int get() = mappingsAfter - mappingsBefore
@@ -215,6 +225,7 @@ object RfCardGenerator {
         targets: List<String> = DEFAULT_TARGETS,
         ulCa: Boolean = DEFAULT_UL_CA,
         lowerMimo: Boolean = false,
+        endc: Boolean = false,
     ): Result {
         val base: CardRes
         val donorRaw: ByteArray
@@ -498,6 +509,26 @@ object RfCardGenerator {
         val rebuilt = RfCardMbn.parseSegment(segment).items.first { it.path == baseResPath }
         check(rebuilt.data!!.contentEquals(dat)) { "MCFG segment validation failed" }
 
+        // res_twca_routes.py --endc: the EN-DC combos go on top of the LTE build ([RfCardEndc]).
+        var outRaw = newRaw
+        var outDat = dat
+        var endcSummary: RfCardEndc.Summary? = null
+        if (endc) {
+            val built = try {
+                RfCardEndc.add(newRaw, base.raw, donorRaw, cardCmn(base), lower = lowerMimo)
+            } catch (error: IllegalArgumentException) {
+                return rejected(targets, listOf("EN-DC: ${error.message}"))
+            }
+            outRaw = built.first
+            endcSummary = built.second
+            check(rrcRecords(outRaw) == records) { "EN-DC step changed the LTE records" }
+            outDat = RfCardMbn.buildDat(outRaw, base.dat[1].toInt() and 0xFF)
+            val outSegment = RfCardMbn.rebuildSegment(base.parsed, mapOf(baseResPath to outDat))
+            check(RfCardMbn.parseSegment(outSegment).items.first { it.path == baseResPath }.data!!.contentEquals(outDat)) {
+                "MCFG segment validation failed after EN-DC"
+            }
+        }
+
         val targetSummary = LinkedHashMap<String, MutableList<SubVariant>>()
         for ((m, plan) in planned.withIndex()) {
             val match = plan.match
@@ -521,15 +552,16 @@ object RfCardGenerator {
             routeRowsReusedFromBase = routeStatusOf.count { it == "existing_base" },
             routeRowsReusedFromAdded = routeStatusOf.count { it == "reused_added" },
             targets = targetSummary,
-            metadataByte = dat[1].toInt() and 0xFF,
-            rawSize = newRaw.size,
+            metadataByte = outDat[1].toInt() and 0xFF,
+            rawSize = outRaw.size,
             ulCaRecords = matches.filter { it.status == MatchStatus.UL_CA }.map { it.record }.distinct().size,
             ulCaRouteRows = matches.count { it.status == MatchStatus.UL_CA },
             resourcesBefore = baseResources.size,
             resourcesAfter = resources.size,
             loweredRecords = planned.filter { it.loweredBands.isNotEmpty() }.map { it.record }.distinct().size,
+            endc = endcSummary,
         )
-        return Result(targets, missing, dropped.values.toList(), emptyList(), summary, dat, RfCardMbn.toEfs(dat), newRaw, unbuilt)
+        return Result(targets, missing, dropped.values.toList(), emptyList(), summary, outDat, RfCardMbn.toEfs(outDat), outRaw, unbuilt)
     }
 
     /** A route row by what it routes (res_twca_routes.py resource_row): (descriptor, resource values) per component. */
