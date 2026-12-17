@@ -12,6 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -76,7 +85,9 @@ fun StudioScreen(model: StudioViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
+                title = {
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                },
                 actions = { IconButton({ settings = true }) { Icon(painterResource(R.drawable.ic_tune), stringResource(R.string.settings)) } },
             )
         },
@@ -123,7 +134,9 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
     val preview = state.preview?.takeIf { !it.same }
     val place = phone.inPlace
     val shown = preview?.contents ?: (place as? InPlace.Modified)?.contents ?: phone.stock
-    val all = remember(shown, kind) {
+    val counts = remember(shown) { shown.counts }
+    val stock = remember(phone.stock) { phone.stock.counts }
+    val all = remember(shown, phone.stock, kind) {
         when (kind) {
             Kind.LTE -> listed(shown.lte, phone.stock.lte)
             Kind.ENDC -> listed(shown.endc, phone.stock.endc)
@@ -132,7 +145,7 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
     }
     val anyAdded = all.any { it.added }
     val listed = remember(all, onlyAdded) { if (onlyAdded && anyAdded) all.filter { it.added } else all }
-    // NR first: with EN-DC it is what one looks for, and the edge shows about seven.
+
     val bands = remember(listed) { listed.flatMap { it.combo.carriers }.distinctBy { it.bandName }.sortedWith(compareBy({ !it.nr }, { it.band })) }
     // A band picked in the other list that this one lacks must not empty it.
     val selected = picked.filterTo(LinkedHashSet()) { name -> bands.any { it.bandName == name } }
@@ -140,6 +153,23 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
 
     // A new preview or notice is told at the top.
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val headerIndex = 1 + (if (state.notice != null) 1 else 0) + (if (state.choice != null && state.preview == null) 1 else 0)
+    fun resetPosition() {
+        if (list.firstVisibleItemIndex > headerIndex || (list.firstVisibleItemIndex == headerIndex && list.firstVisibleItemScrollOffset > 0)) {
+            scope.launch { list.scrollToItem(headerIndex) }
+        }
+    }
+    val controls: @Composable () -> Unit = {
+        Column(Modifier.background(MaterialTheme.colorScheme.background).padding(top = 8.dp)) {
+            ComboTabs(kind, counts, stock) { kind = it; resetPosition() }
+            BandFilters(
+                kind, bands, selected, { picked = it.toList(); resetPosition() },
+                rows.size, anyAdded, onlyAdded, { onlyAdded = it; resetPosition() },
+            )
+        }
+    }
+    val pinControls = LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale >= 540f
     LaunchedEffect(state.preview, state.notice) { if (state.preview != null || state.notice != null) list.animateScrollToItem(0) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         state.notice?.let { item(key = "notice") { NoticeCard(it, model::dismissNotice, Modifier.padding(bottom = 12.dp)) } }
@@ -164,8 +194,7 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
                         InPlace.Unreadable -> R.string.in_place_unreadable
                     },
                 ),
-                warn, shown.counts, phone.stock.counts, bands, selected,
-                onBand = { name -> picked = if (name in selected) selected.toList() - name else selected.toList() + name },
+                warn, preview != null,
             )
         }
         if (state.choice != null && state.preview == null) item(key = "none") {
@@ -174,13 +203,12 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
                 Text(leftOutLines(state.choice.ranked.flatMap { c -> c.result.rejectedRecords.map { it.reason } }), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        stickyHeader(key = "header") {
-            ListHeader(kind, { kind = it }, rows.size, anyAdded, onlyAdded, { onlyAdded = it }, Modifier.background(MaterialTheme.colorScheme.background).padding(top = 14.dp, bottom = 8.dp))
-        }
+        if (pinControls) stickyHeader(key = "header") { controls() }
+        else item(key = "header") { controls() }
         if (rows.isEmpty()) item(key = "empty") {
             Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.no_match), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton({ picked = emptyList(); onlyAdded = false }) { Text(stringResource(R.string.clear_filter)) }
+                Text(stringResource(if (all.isEmpty()) R.string.empty_kind else R.string.no_match), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (all.isNotEmpty()) TextButton({ picked = emptyList(); onlyAdded = false }) { Text(stringResource(R.string.clear_filter)) }
             }
         }
         items(rows, key = { kind.name + it.combo.name }) { ComboRow(it, mark = anyAdded && !onlyAdded) }
@@ -190,7 +218,8 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
 /** The next thing to do, always within reach of a thumb or a finger; while something runs, what it is. */
 @Composable
 private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        HorizontalDivider()
         Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
             AnimatedContent(state, Modifier.widthIn(max = 640.dp), contentKey = { listOf(it.step, it.preview, it.restartDue, it.rebootDue, it.phone == null, it.choice == null, it.legacy?.base, it.legacy?.shown, it.legacy?.saved) }, label = "action") { now ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,7 +267,13 @@ private fun ActionBar(state: UiState, model: StudioViewModel, onAsk: (Ask) -> Un
 private fun Action(text: Int, enabled: Boolean = true, quiet: Boolean = false, onClick: () -> Unit) = Button(
     onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled, shape = MaterialTheme.shapes.large,
     colors = if (quiet) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
-) { Text(stringResource(text), style = MaterialTheme.typography.titleMedium) }
+) {
+    if (text == R.string.build) {
+        Icon(painterResource(R.drawable.ic_search), null, Modifier.size(21.dp))
+        Spacer(Modifier.width(10.dp))
+    }
+    Text(stringResource(text), style = MaterialTheme.typography.titleMedium)
+}
 
 @Composable
 internal fun NoticeCard(notice: Notice, onClose: () -> Unit, modifier: Modifier = Modifier) {

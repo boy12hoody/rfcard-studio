@@ -46,7 +46,7 @@ handled tables that size before; an international card as the phone's own ends u
 You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or later.
 
 1. Open the app and allow it root. The card shows what the modem uses now.
-2. Tap **Find combos**. Nothing is written yet. Tap the bands on the card's edge to see which combos have them.
+2. Tap **Find combos**. Nothing is written yet. Tap a total to switch between LTE CA, EN-DC and NR-CA. Tap bands to filter the list, or use the grid button to see all bands.
 3. Tap **Write and restart the modem**. A backup of the modem partitions goes to `Download/RFCardStudio` first. Keep
    it private: it holds the IMEI and the radio calibration.
 
@@ -56,17 +56,15 @@ To go back: settings (top right) → **Remove the override**.
 secondary carrier only, and tells the modem not to settle on the operator's channels there. The lower half (28A) is not
 touched. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
 
-**Combos from another phone.** The EN-DC and NR-CA combos of the POCO F8 Ultra / Redmi K90 Pro Max's 34 cards come with
-the app (from 1.4.1): turn on the switch in settings, there are no files to add. They go in after the phone's own cards,
-in the **All** build; LTE CA still comes from the phone's own cards. The app carries a list of those combos and the
-routes they need (`app/src/main/assets/myron-5g.txt`), taken from the RF cards of xiaomi.eu OS3.0.310.0 with
-[`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py), not the card
-files; builds are byte for byte those made from the files. They are not offered on that phone itself, which uses its own
-cards, nor on the OnePlus 16, whose route descriptors have another layout.
+**Built-in 5G combos.** Turn on **Built-in 5G combos** in settings and tap **Find combos**. The **All** build uses
+the phone’s own cards first, then adds EN-DC and NR-CA combos from the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max.
+LTE CA uses the phone’s own cards only. The switch is hidden on the source phone itself and on the OnePlus 16, which
+uses a different route format.
 
-To add cards from any other phone, put its firmware's `rf_config_NNNN_0_0.mbn` files in
-`Android/data/im.hiroki.rfcardstudio/files/more-cards/`. Either way the routes are translated to the phone's paths and
-checked like any card's, but they were laid out for other hardware. Two uplink carriers in one NR band (n78C uplink, say) from an SM8850 card are
+Since 1.4.1 the app includes a list of combos and routes (`app/src/main/assets/myron-5g.txt`) extracted from xiaomi.eu
+OS3.0.310.0 with [`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py).
+The output matches builds from the original cards byte for byte. The app translates the routes to the phone’s paths and
+checks them like any other card’s, though they were designed for different hardware. Two uplink carriers in one NR band (n78C uplink, say) from an SM8850 card are
 not confirmed to be encoded the same way on an SM8750 phone.
 
 The app is in English, 繁體中文, 简体中文 and 日本語, and has no permissions: it never goes online.

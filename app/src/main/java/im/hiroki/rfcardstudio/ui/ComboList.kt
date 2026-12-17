@@ -10,13 +10,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import im.hiroki.rfcardstudio.rfcard.RfCardInspect.Counts
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,33 +47,48 @@ internal fun listed(combos: List<Combo>, stock: List<Combo>): List<Listed> {
         .sortedWith(compareByDescending<Listed> { it.added }.thenByDescending { it.length }.thenBy { it.combo.carriers.first().band }.thenBy { it.combo.name })
 }
 
+private fun Counts.total(kind: Kind) = when (kind) {
+    Kind.LTE -> lte
+    Kind.ENDC -> endc
+    Kind.NRCA -> nrca
+}
+
 @Composable
-internal fun ListHeader(kind: Kind, onKind: (Kind) -> Unit, count: Int, anyAdded: Boolean, onlyAdded: Boolean, onOnlyAdded: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            Kind.entries.forEachIndexed { index, each ->
-                SegmentedButton(each == kind, { onKind(each) }, SegmentedButtonDefaults.itemShape(index, Kind.entries.size, MaterialTheme.shapes.large), Modifier.height(48.dp), icon = {}) {
-                    Text(stringResource(when (each) { Kind.LTE -> R.string.lte_ca; Kind.ENDC -> R.string.en_dc; Kind.NRCA -> R.string.nr_ca }))
-                }
+internal fun ComboTabs(kind: Kind, shown: Counts, stock: Counts, onKind: (Kind) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        for (each in Kind.entries) {
+            val selected = each == kind
+            val total = shown.total(each)
+            val delta = total - stock.total(each)
+            val label = when (each) {
+                Kind.LTE -> R.string.lte_ca
+                Kind.ENDC -> R.string.en_dc
+                Kind.NRCA -> R.string.nr_ca
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.list_count, count), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            if (anyAdded) FilterChip(onlyAdded, { onOnlyAdded(!onlyAdded) }, { Text(stringResource(R.string.only_added)) })
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (range in Range.entries) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(10.dp).background(range.tint, RoundedCornerShape(2.dp)))
-                Text(stringResource(range.label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { onKind(each) })
+                    .background(if (selected) colors.surfaceContainerHighest else Color.Transparent),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(label), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) colors.onSurface else colors.onSurfaceVariant)
+                Text(total.toString(), fontFamily = Print, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 36.sp)
+                if (shown != stock) {
+                    Text(if (delta > 0) "+$delta" else if (delta == 0) "—" else delta.toString(),
+                        fontFamily = Print, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 20.sp,
+                        color = if (delta > 0) colors.primary else colors.onSurfaceVariant)
+                }
+                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).background(if (selected) colors.primary else Color.Transparent))
             }
         }
     }
 }
 
-/** A combo as the spectrum it takes: one block per component, as wide as the carriers it stands for. */
 @Composable
 internal fun ComboRow(listed: Listed, mark: Boolean, modifier: Modifier = Modifier) {
     val combo = listed.combo
+    val colors = MaterialTheme.colorScheme
     val says = listOfNotNull(
         combo.name, stringResource(R.string.added_mark).takeIf { listed.added },
         stringResource(R.string.variants, combo.variants).takeIf { combo.variants > 1 },
@@ -80,22 +97,30 @@ internal fun ComboRow(listed: Listed, mark: Boolean, modifier: Modifier = Modifi
         modifier.fillMaxWidth().padding(vertical = 5.dp).clearAndSetSemantics { contentDescription = says },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val unit = minOf(50f, 290f / listed.length).dp
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            combo.carriers.forEachIndexed { i, carrier ->
-                val start = if (i == 0) 8.dp else 2.dp
-                val end = if (i == combo.carriers.lastIndex) 8.dp else 2.dp
+        // 寬度對應載波數。窄螢幕或大字級時讓整個頻段換行，保留完整標記。
+        val unit = when {
+            listed.length > 6 -> 39.dp
+            listed.length > 5 -> 45.dp
+            else -> 51.dp
+        }
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            combo.carriers.forEach { carrier ->
+                val tint = carrier.range.tint
                 Box(
-                    Modifier.width(unit * carrier.carriers).height(38.dp)
-                        .background(carrier.range.tint, RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)),
+                    Modifier.widthIn(min = unit * carrier.carriers).heightIn(min = 36.dp)
+                        .background(tint.copy(alpha = 0.21f), RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(carrier.label, fontFamily = Print, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = Board.ink, maxLines = 1, softWrap = false)
+                    Box(Modifier.align(Alignment.BottomCenter).matchParentSize().padding(horizontal = 3.dp)) {
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(tint))
+                    }
+                    Text(carrier.label, Modifier.padding(start = 3.dp, end = 3.dp, bottom = 3.dp),
+                        fontFamily = Print, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 23.sp)
                 }
             }
         }
-        if (combo.variants > 1) Text("×${combo.variants}", Modifier.padding(start = 8.dp), fontFamily = Print, fontWeight = FontWeight.Medium, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // Only where added and original combos stand together; it keeps its place, so the counts line up.
-        if (mark) Box(Modifier.padding(start = 10.dp).size(8.dp).background(if (listed.added) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(2.dp)))
+        Text("×${combo.variants}", Modifier.widthIn(min = 36.dp).padding(start = 4.dp), textAlign = TextAlign.End,
+            fontFamily = Print, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = colors.onSurfaceVariant)
+        if (mark) Box(Modifier.padding(start = 6.dp).size(7.dp).background(if (listed.added) colors.primary else Color.Transparent, RoundedCornerShape(2.dp)))
     }
 }

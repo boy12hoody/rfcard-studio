@@ -26,7 +26,7 @@ object UpperB28 {
 
     /**
      * The upper-half channels known by country (MCC), from the band plan: Taiwan Mobile's 9560 (783-803 MHz). Far
-     * EasTone's 9435 is left to the user: it was not measured on a card that splits the band.
+     * EasTone's 9435 is excluded because it was not measured on a card that splits the band.
      */
     private val KNOWN = mapOf("466" to listOf(9560))
 

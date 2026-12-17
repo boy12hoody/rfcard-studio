@@ -96,6 +96,7 @@ class Phone(
     val restartsModem: Boolean,
     /** Null where the phone has no OPLUS NV backups. */
     val subband: Subband? = null,
+    val builtInPack: FiveGPack? = null,
 )
 
 /** A build picked to look at, not written yet. */
@@ -118,22 +119,8 @@ data class Options(
     val nrca: Boolean = RfCardGenerator.DEFAULT_NRCA,
     /** Add the B28 / n28 sub-bands; only while their calibration is in place. */
     val subBands: Boolean = false,
-    /**
-     * Take EN-DC and NR-CA combos from the cards of another phone as well ([MoreCards]), in the merged build only; LTE CA still comes from the phone's own cards alone ([RfCardDonor.choose]).
-     */
-    val moreCards: Boolean = false,
-)
-
-/** Cards from elsewhere for EN-DC and NR-CA ([Options.moreCards]): the app's own ([FiveGPack]) and those in its folder. */
-data class MoreCards(
-    val dir: String,
-    /** The phone the app's own are from, and how many; 0 where they are of no use ([FiveGPack.fits]). */
-    val builtInName: String = "",
-    val builtIn: Int = 0,
-    /** Card ids found in the folder, in order; one the app has too is taken from the folder. */
-    val cards: List<String> = emptyList(),
-    /** Files there that are left out: the name is not an RF card's, or the phone has a card of that id. */
-    val ignored: List<String> = emptyList(),
+    /** 只在「全部合併」時用內建資料補上 EN-DC 和 NR-CA。 */
+    val useBuiltInPack: Boolean = false,
 )
 
 sealed interface Notice {
@@ -183,7 +170,6 @@ data class UiState(
     val rebootDue: Boolean = false,
     /** The last read-only sub-band check on this phone. */
     val subbandCheck: SubbandCheckDone? = null,
-    val moreCards: MoreCards? = null,
     /** The upper B28 channels; null where [Subband.secondaryOnly] does not hold. */
     val channels: UpperB28.Channels? = null,
 )
@@ -194,21 +180,11 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private val saved = app.getSharedPreferences("options", android.content.Context.MODE_PRIVATE)
     private val current = MutableStateFlow(UiState(step = null, options = savedOptions()))
 
-    /**
-     * The channels typed in, else those in the modem, else what is known for the SIMs' countries. The operator
-     * properties are empty while the modem restarts, so what was found once is kept.
-     */
+    // 保留數據機已有的頻點，另加 SIM 所在地區的已知頻點。重啟時可能暫時讀不到 SIM。
     private fun wantedChannels(files: Map<Int, ByteArray?>): List<Int> {
-        saved.getString(CHANNELS, null)?.let(UpperB28::parse)?.let { return it }
-        val found = (UpperB28.channels(emptyList(), files).inPlace.values.flatten() + UpperB28.known(PhoneHardware.property("gsm.sim.operator.numeric"))).distinct().sorted()
-        return found.ifEmpty { current.value.channels?.wanted.orEmpty() }
-    }
-
-    /** Keeps [channels] as the ones to stay off. Written with [writeChannels], or with a pair that has the sub-bands. */
-    fun nameChannels(channels: List<Int>) {
-        if (current.value.step != null) return
-        saved.edit().putString(CHANNELS, UpperB28.text(channels)).apply()
-        current.update { it.copy(channels = it.channels?.copy(wanted = channels)) }
+        val existing = UpperB28.channels(emptyList(), files).inPlace.values.flatten()
+        val known = UpperB28.known(PhoneHardware.property("gsm.sim.operator.numeric"))
+        return (existing + known).distinct().sorted().ifEmpty { current.value.channels?.wanted.orEmpty() }
     }
 
     private fun savedOptions() = Options().let { d ->
@@ -218,7 +194,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             endc = saved.getBoolean("endc", d.endc),
             nrca = saved.getBoolean("nrca", d.nrca),
             subBands = saved.getBoolean("sub_bands", d.subBands),
-            moreCards = saved.getBoolean("more_cards", d.moreCards),
+            useBuiltInPack = saved.getBoolean("more_cards", d.useBuiltInPack),
         )
     }
 
@@ -228,32 +204,15 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         .putBoolean("endc", options.endc)
         .putBoolean("nrca", options.nrca)
         .putBoolean("sub_bands", options.subBands)
-        .putBoolean("more_cards", options.moreCards)
+        .putBoolean("more_cards", options.useBuiltInPack)
         .apply()
-
-    /** The app's folder for cards from elsewhere (Android/data/im.hiroki.rfcardstudio/files/more-cards/). */
-    private fun moreCardsDir(): File = app.getExternalFilesDir("more-cards") ?: File(app.filesDir, "more-cards").apply { mkdirs() }
-
-    /**
-     * The cards in [moreCardsDir], card id → file, by id, and whether the app's own go with them. A card whose id the
-     * phone has is left out: the id names it in the build, and the phone's own card of that id is the one to use.
-     * [stockRes] is the phone's own card, in the EFS layout.
-     */
-    private fun findMoreCards(phoneCards: Set<String>, stockRes: ByteArray): Pair<MoreCards, Map<String, File>> {
-        val builtIn = if (pack.fits(phoneCards, RfCardZlib.decompress(stockRes, 5))) pack.ids.size else 0
-        val dir = moreCardsDir()
-        val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
-        val found = java.util.TreeMap<String, File>()
-        val ignored = ArrayList<String>()
-        for (file in files) {
-            val card = RfCardPhone.cardOf(file.name)
-            if (card == null || card in phoneCards || card in found) ignored += file.name else found[card] = file
-        }
-        return MoreCards(dir.absolutePath, pack.name, builtIn, found.keys.toList(), ignored) to found
-    }
 
     /** Another phone's EN-DC and NR-CA combos, which come with the app. */
     private val pack by lazy { FiveGPack.parse(app.assets.open(FiveGPack.ASSET).use { it.readBytes() }.decodeToString()) }
+
+    private fun compatiblePack(ids: Set<String>, stockRes: ByteArray) =
+        pack.takeIf { it.fits(ids, RfCardZlib.decompress(stockRes, 5)) }
+
     val state: StateFlow<UiState> get() = current
 
     init {
@@ -340,6 +299,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val phone = Phone(
             card, scan, stockRes, stockCmn, RfCardInspect.contents(stockRes),
             RfCardInspect.inPlace(res, cmn, stockRes, knownCmn), res, cmn, ModemRestart.refusal() == null, subband,
+            builtInPack = compatiblePack(cards.keys, stockRes),
         )
         // The switch follows the phone: on while the cmn in place carries the sub-bands, off while they cannot be had.
         val subBands = when {
@@ -347,10 +307,9 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             subband.inPlace -> true
             else -> null
         }
-        val more = findMoreCards(cards.keys, stockRes).first
         val channels = if (subband?.secondaryOnly == true) readChannels().let { UpperB28.channels(wantedChannels(it), it) } else null
         current.update {
-            it.copy(channels = channels, phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options, moreCards = more)
+            it.copy(channels = channels, phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options)
         }
     }
 
@@ -519,10 +478,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             val files = RfCardPhone.read(paths.values)
             val cards = paths.mapValues { files.getValue(it.value) }
             val base = cards[phone.card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, phone.card)
-            val (more, moreFiles) = findMoreCards(cards.keys, phone.stockRes)
-            current.update { it.copy(moreCards = more) }
-            val fiveGOnly = if (options.moreCards && (options.endc || options.nrca)) {
-                (if (more.builtIn > 0) pack.cards() else emptyMap()) + moreFiles.mapValues { it.value.readBytes() }
+            val fiveGOnly = if (options.useBuiltInPack && (options.endc || options.nrca)) {
+                compatiblePack(cards.keys, phone.stockRes)?.cards().orEmpty()
             } else emptyMap()
             val choice = RfCardDonor.choose(
                 phone.card, base, cards, null, phone.scan, null, options.ulCa, options.lowerMimo, options.endc, options.nrca, fiveGOnly,
@@ -586,6 +543,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val phone = current.value.phone ?: return
         run(Step.WRITING) {
             look()
+            requireChannels()
             val synced = ModemHelper.open(app).use { helper ->
                 putChannels(helper)
                 helper.commit()
@@ -734,8 +692,6 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     })
 
     private companion object {
-        /** The preference with the upper B28 channels typed in. */
-        const val CHANNELS = "upper_b28"
         val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

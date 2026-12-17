@@ -33,7 +33,7 @@
 需要 root（Magisk、KernelSU 或 APatch）、Qualcomm 數據機，以及 Android 12 以上。
 
 1. 打開 App，允許 root。卡片上顯示的是數據機目前使用的內容。
-2. 按「尋找組合」，這一步不會寫入任何東西。點卡片底邊的頻段，可以看哪些組合包含它。
+2. 按「尋找組合」，這一步不會寫入任何東西。點總數切換 LTE CA、EN-DC 或 NR-CA。點頻段可篩選組合，右邊的格狀按鈕可展開所有頻段。
 3. 按「寫入並重新啟動數據機」。App 會先把數據機分割區備份到 `Download/RFCardStudio`。備份內含 IMEI 和校正資料，請勿外流。
 
 要復原：右上角設定 →「移除覆寫檔」。
@@ -41,14 +41,12 @@
 **國行機型的 B28 上半段（28B）。** 國行一加 13 的 28B 收得到、發不出去，所以 App 只把它當輔助載波，並讓數據機不要停在電信商的 28B 頻點上。
 下半段（28A）不受影響。需要 KernelSU，也要重新啟動手機；做法見 [docs/rf-card-override.md](docs/rf-card-override.md)。
 
-**其他手機的組合。** POCO F8 Ultra／Redmi K90 Pro Max 那 34 張卡的 EN-DC 和 NR-CA 組合，1.4.1 起內建在 App 裡，到設定打開開關就能用，
-不用另外放檔案。這些組合只用在「全部合併」，排在手機自己的卡片後面；LTE CA 仍然只取自手機自己的卡片。App 帶的是組合和對應路由的清單
-（`app/src/main/assets/myron-5g.txt`），用 [`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py)
-從 xiaomi.eu OS3.0.310.0 的 RF card 整理出來，不是卡片檔案本身；做出來的結果和直接用卡片檔案逐位元組相同。這支手機本身用自己的卡片，
-OnePlus 16 的路由描述子是另一種格式，所以這兩種手機不會出現內建的組合。
+**內建 5G 組合。** 在設定開啟「內建 5G 組合」，再按「尋找組合」。選「全部合併」時，App 會先用這支手機的卡，再從 POCO F8 Ultra／Redmi K90 Pro Max 的 34 張卡補上 EN-DC 和 NR-CA 組合。LTE CA 只用這支手機的卡。
+POCO F8 Ultra／Redmi K90 Pro Max 本身已有這些卡，OnePlus 16 的路由格式不同，這兩款都不會顯示開關。
 
-要加別的手機，把它韌體裡的 `rf_config_NNNN_0_0.mbn` 放進 `Android/data/im.hiroki.rfcardstudio/files/more-cards/`。
-兩種來源的路徑都會換成這支手機的路徑，檢查方式和其他卡片相同，但原本是為別的硬體設計的。
+App 從 1.4.1 起內建組合與路由清單（`app/src/main/assets/myron-5g.txt`）。這份清單由 [`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py)
+從 xiaomi.eu OS3.0.310.0 的 RF card 整理而來，產出結果和直接使用原始卡片檔案逐位元組相同。
+App 會將路由換成這支手機的路徑，並套用相同的檢查。這些組合原本用於其他硬體。
 SM8850 卡片裡同一個 NR 頻段有兩個上行載波的組合（例如 n78C 上行），在 SM8750 手機上的編碼是否相同，還沒有證實。
 
 App 有繁體中文、简体中文、日本語和 English，沒有要求任何權限，也不會連上網路。

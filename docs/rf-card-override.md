@@ -263,12 +263,12 @@ random accesses on Taiwan Mobile's 9560 had no answer, and the phone showed sign
 carries data as a secondary carrier under B1 or B3, and the lower half (28A) does both as before (measured 2026-12-17; qcom-rfcard-efs-override `docs/findings.md`).
 
 So on China hardware (by `ro.boot.prjname`) the sub-band switch is replaced by «Use 28B as a secondary carrier
-only». It builds the same split, and writes the channels named above it to the modem's
+only». It builds the same split, and writes the automatically selected channels to the modem's
 `/nv/item_files/modem/lte/rrc/efs/blacklist_freq_list` and `..._Subscription01` (32-bit EARFCNs, no header; read when the
 modem starts). Cell selection then passes over them; secondary carriers are not affected.
 
 - Both SIM slots get one list: no operator can be transmitted to there, so nothing has to be redone when a SIM changes.
-- With a SIM from Taiwan, 9560 is filled in. Anywhere else the user enters the operator's channels (9375-9659).
+- The list combines existing upper-half entries from both slots with 9560 for a Taiwanese SIM. Without a known or existing channel, the app blocks enabling 28B. There is no manual entry.
 - The list is written before the calibration module is installed, because the module also takes the 28A-only limit out, and
   is taken out when the module is removed, when the limit comes back.
 - Entries for other channels in those files are kept.
