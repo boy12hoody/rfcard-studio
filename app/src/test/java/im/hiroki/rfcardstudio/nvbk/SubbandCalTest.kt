@@ -23,7 +23,8 @@ import java.io.File
  *   rfnv-stock/000NNNNN   EFS /nv/item_files/rfnv, stock
  *   rfnv-twin/000NNNNN    rfnv_twin_cal.py's outputs
  *   dynamic.img, static.img                   oplusdycnvbk, and the static image the modem reads (RF id 3 here)
- *   expected/cmn.dat, res.dat, dynamic.img, static.img
+ *   rf_config_0543_0_0.mbn                   the card with 0542's front end
+ *   expected/cmn.dat, res.dat (donor 0850), cmn-0543.dat, res-0543.dat, dynamic.img, static.img (either donor)
  */
 class SubbandCalTest {
     private fun root(): File {
@@ -71,7 +72,7 @@ class SubbandCalTest {
         assertEquals(raw(stock).size + 14 * 104, own.size)
     }
 
-    /** Every card of the phone's firmware (RFCARD_FIXTURES/mbn-all): 0542 takes 0850's split, the first that works. */
+    /** Every card of the phone's firmware (RFCARD_FIXTURES/mbn-all): 0542 takes the split of 0543, its own board with it. */
     @Test
     fun pickDonorSkipsCardsWhoseResRefuses() {
         val fixtures = (System.getProperty("RFCARD_FIXTURES") ?: System.getenv("RFCARD_FIXTURES")).orEmpty().trim()
@@ -81,8 +82,12 @@ class SubbandCalTest {
         }.toMap()
         assertTrue(cards.size > 20)
         val source = RfCardSubband.pickDonor("0542", cards)!!
-        assertEquals("0850", source.donor) // 0550-0552, 0680-0682 refuse (0682 only on the RES side)
-        assertArrayEquals(file("expected/cmn.dat"), source.cmn.efs)
+        // 0550-0552 and 0680-0682 refuse (0682 only on the RES side); 0850 fits but is another front end; 0541 gives the
+        // same files as 0543 and is less like the whole card.
+        assertEquals("0543", source.donor)
+        assertTrue(source.sameFrontEnd)
+        assertArrayEquals(file("expected/cmn-0543.dat"), source.cmn.efs)
+        assertArrayEquals(file("expected/res-0543.dat"), RfCardSubband.resEfs(file("res-in.dat"), source.donorResRaw, source.cmn))
     }
 
     @Test
@@ -188,7 +193,7 @@ class SubbandCalTest {
         for (state in listOf(stock, { item -> twinned(item) ?: stock(item) })) {
             val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0543", "0850"), efs = state))
             assertEquals("${report.blockers}", SubbandCheck.Verdict.READY, report.verdict)
-            assertEquals("0850", report.source!!.donor)
+            assertEquals("0543", report.source!!.donor)
             assertEquals(3, report.plan!!.rfid)
             assertArrayEquals(file("expected/dynamic.img"), report.plan.dynamic)
             assertArrayEquals(file("expected/static.img"), report.plan.static)
@@ -196,21 +201,12 @@ class SubbandCalTest {
         }
     }
 
-    /** The calibration follows the paths, not the donor: 0543, which has 0542's front end, gives the same two images. */
-    @Test
-    fun theDonorDoesNotChangeTheCalibration() {
-        val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0543")))
-        assertEquals("${report.blockers}", SubbandCheck.Verdict.READY, report.verdict)
-        assertTrue(report.source!!.sameFrontEnd)
-        assertArrayEquals(file("expected/dynamic.img"), report.plan!!.dynamic)
-        assertArrayEquals(file("expected/static.img"), report.plan.static)
-    }
-
     @Test
     fun checkSaysWhatStopsIt() {
         fun blockers(inputs: SubbandCheck.Inputs) = SubbandCheck.inspect(inputs).also { assertEquals(SubbandCheck.Verdict.BLOCKED, it.verdict); assertNull(it.plan) }.blockers
-        val cards = listOf("0542", "0850")
+        val cards = listOf("0542", "0543")
         assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), blockers(checkInputs("0542", listOf("0542"))))
+        assertEquals(listOf("only cards of another front end fit card 0542 (0850: 2 of 4 paths alike)"), blockers(checkInputs("0542", listOf("0542", "0850"))))
         assertEquals(
             listOf("no KernelSU (/data/adb/ksud)", "dynamic NV backup (oplusdycnvbk): no partition"),
             blockers(checkInputs("0542", cards).let { SubbandCheck.Inputs(it.phone, it.card, it.cards, false, null, null, it.efs) }),
@@ -223,7 +219,7 @@ class SubbandCalTest {
         // Without the static backup no file calibrates path 79 for what static alone holds, but every path is still covered.
         assertEquals(SubbandCheck.Verdict.READY, SubbandCheck.inspect(checkInputs("0542", cards, static = null)).verdict)
         // A card that splits B28 and n28 itself needs nothing.
-        assertEquals(SubbandCheck.Verdict.NOT_NEEDED, SubbandCheck.inspect(checkInputs("0850", cards)).verdict)
+        assertEquals(SubbandCheck.Verdict.NOT_NEEDED, SubbandCheck.inspect(checkInputs("0850", listOf("0542", "0850"))).verdict)
     }
 
     /** The report is for sending: it must not carry calibration, images, or a hash that tells one phone's from another's. */

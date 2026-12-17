@@ -84,7 +84,7 @@ object SubbandCheck {
             split.isFailure -> blockers += "card ${inputs.card}: the cmn does not read (${split.exceptionOrNull()?.message})"
             notNeeded -> Unit
             source == null -> blockers += "no other card's B28 / n28 split fits card ${inputs.card}"
-            !source.sameFrontEnd && !source.kept -> blockers += "only cards of another front end fit card ${inputs.card} (${source.donor}: " +
+            !source.sameFrontEnd -> blockers += "only cards of another front end fit card ${inputs.card} (${source.donor}: " +
                 "${source.cmn.report.count { it.sameChain }} of ${source.cmn.report.size} paths alike)"
         }
 

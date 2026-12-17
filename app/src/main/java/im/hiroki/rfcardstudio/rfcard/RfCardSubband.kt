@@ -33,12 +33,6 @@ object RfCardSubband {
         ResLayout(96, mapOf(LTE to (33 to 22), NR to (36 to 25))), // SM8850 (OnePlus 15, Ace 6T)
     )
 
-    /**
-     * Base cards whose donor stays the one their files on a phone were built with: 0542's was 0850 (2026-12-17), though
-     * 0541 and 0543 have its front end and 0850 does not ([Source.sameFrontEnd]).
-     */
-    private val KEPT_DONORS = mapOf("0542" to "0850")
-
     /** What a build cannot do, said as res_subband.py says it. */
     class Refused(message: String) : IllegalArgumentException(message)
 
@@ -763,7 +757,14 @@ object RfCardSubband {
     }
 
     /** Where a card's sub-bands come from: the donor, the sub-band cmn built with it, and the donor's raw RES. */
-    class Source(val card: String, val donor: String, val cmn: Cmn, val donorResRaw: ByteArray) {
+    class Source(
+        val card: String,
+        val donor: String,
+        val cmn: Cmn,
+        val donorResRaw: ByteArray,
+        /** How many of the card's paths, on any band, the donor has too: same direction, bands and device chain. */
+        val sharedPaths: Int,
+    ) {
         /**
          * Every B28 / n28 path of the card has the donor path's device chain byte for byte. Then the donor's sub-band 1
          * settings are this front end's too: on the stock cards of the OnePlus 13, 15 and Ace 6T that split B28
@@ -771,22 +772,23 @@ object RfCardSubband {
          * from a donor that only partly matches, 36 of 263 (docs/findings.md, leave-one-out, 2026-12-17).
          */
         val sameFrontEnd get() = cmn.report.all { it.sameChain }
-
-        /** The donor is not one to go by its front end, but what this card's files on a phone were built with. */
-        val kept get() = !sameFrontEnd && KEPT_DONORS[card] == donor
     }
+
+    /** Direction, bands and device chain of every path. */
+    private fun pathKeys(cmn: CmnFields) = cmn.paths.map { Triple(cmn.kind(it), keyBands(cmn, it), hex(cmn.chainRaw(it))) }
 
     /**
      * The card whose split [card] takes, of [cards] (card -> MBN): it must go through on both sides, the cmn and the RES
      * twin records on the card's own RES (0682's cmn goes through for 0542, its RES does not). A card with the same front
-     * end comes first ([Source.sameFrontEnd]), then the first that fits. Null when none does.
+     * end comes first ([Source.sameFrontEnd]), of several the one most like the whole card (0543 for 0542); then the first
+     * that fits. Null when none does.
      */
     fun pickDonor(card: String, cards: Map<String, ByteArray>): Source? = choose(card, tryDonors(card, cards))
 
     /** [pickDonor] from what [tryDonors] found. */
     fun choose(card: String, tries: Map<String, Result<Source>>): Source? {
         val found = tries.values.mapNotNull { it.getOrNull() }
-        return found.firstOrNull { it.donor == KEPT_DONORS[card] } ?: found.firstOrNull { it.sameFrontEnd } ?: found.firstOrNull()
+        return found.filter { it.sameFrontEnd }.maxByOrNull { it.sharedPaths } ?: found.firstOrNull()
     }
 
     /** Every other card tried as a donor, in card order: card -> the source, or why it cannot give one. */
@@ -804,9 +806,11 @@ object RfCardSubband {
             throw Refused(if (split.isNullOrEmpty()) "splits nothing" else "splits ${split.keys.joinToString { bandName(it) }}, not both B28 and n28")
         }
         val donorRes = RfCardZlib.decompress(dats.first { it.name.endsWith("_res.dat") }.efs, 5)
-        val cmn = cmn(RfCardZlib.decompress(baseCmn.efs, 5), donorCmn, baseCmn.mbn[1].toInt() and 0xFF)
+        val baseRaw = RfCardZlib.decompress(baseCmn.efs, 5)
+        val cmn = cmn(baseRaw, donorCmn, baseCmn.mbn[1].toInt() and 0xFF)
         res(RfCardZlib.decompress(baseRes.efs, 5), donorRes, cmn)
-        Source(card, donor, cmn, donorRes)
+        val donorPaths = pathKeys(CmnFields(donorCmn)).toSet()
+        Source(card, donor, cmn, donorRes, pathKeys(CmnFields(baseRaw)).count { it in donorPaths })
     }
 
     /** Sub-band 0 path -> sub-band 1 path of the B28 / n28 paths a cmn splits; empty when it splits neither. */
