@@ -38,11 +38,13 @@ def card_file(rf, card):
     return str(max(files, key=lambda f: (combos(f), f.name)))
 
 
-def python_build(tools, rf, base, donors, work):
-    out = Path(work) / f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}"
+def python_build(tools, rf, base, donors, work, more=(), more_dir=None):
+    out = Path(work) / f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}{'-more' if more else ''}"
     path = lambda c: card_file(rf, c)
     cmd = [sys.executable, str(Path(tools) / "res_twca_routes.py"), path(base), *map(path, donors),
            "--output-dir", str(out), "--targets", *TARGETS, *FLAGS]
+    if more:
+        cmd += ["--endc-nrca-donor", *(card_file(more_dir, c) for c in more)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     summary = out / "summary.json"
     if r.returncode or not summary.is_file():
@@ -57,6 +59,7 @@ def main():
     ap.add_argument("--tools", default=str(Path.home() / "GitHub/qcom-rfcard-efs-override/tools"))
     ap.add_argument("--bases", default="6")
     ap.add_argument("--singles", action="store_true")
+    ap.add_argument("--more", help="RFCARD_VERIFY_MORE's folder: rebuilds the merged+more rows too")
     args = ap.parse_args()
     sys.path.insert(0, args.tools)
     global read_card
@@ -82,14 +85,21 @@ def main():
         merged = next((r for r in mine if r["donor"] == "merged" and r["status"] == "accepted"), None)
         if merged:
             jobs.append((b, merged["note"].removeprefix("order ").split(","), merged["efs_sha256"], "merged"))
-        singles = sorted((r for r in mine if r["status"] == "accepted" and r["donor"] != "merged"), key=lambda r: int(r["rank"]))
+        plus = next((r for r in mine if r["donor"] == "merged+more" and r["status"] == "accepted"), None)
+        if plus and args.more:
+            order, more = plus["note"].removeprefix("order ").split("; more ")
+            jobs.append((b, order.split(","), plus["efs_sha256"], "merged+more", more.split(",")))
+        singles = sorted((r for r in mine if r["status"] == "accepted" and r["donor"] not in ("merged", "merged+more")),
+                         key=lambda r: int(r["rank"]))
         for r in singles if args.singles else singles[:1]:
             jobs.append((b, [r["donor"]], r["efs_sha256"], f"single {r['donor']} (rank {r['rank']})"))
     print(f"{len(jobs)} Python builds for bases {', '.join(bases)}", flush=True)
 
     same = diff = 0
     with tempfile.TemporaryDirectory() as work, cf.ProcessPoolExecutor(os.cpu_count()) as pool:
-        futs = {pool.submit(python_build, args.tools, args.rf, b, donors, work): (b, what, sha) for b, donors, sha, what in jobs}
+        # A job is (base, donors, app sha, what[, more cards]).
+        futs = {pool.submit(python_build, args.tools, args.rf, j[0], j[1], work, j[4] if len(j) > 4 else (), args.more):
+                (j[0], j[3], j[2]) for j in jobs}
         for fut in cf.as_completed(futs):
             b, what, sha = futs[fut]
             py, error = fut.result()

@@ -24,6 +24,10 @@ package im.hiroki.rfcardstudio.rfcard
  * Several donors can be given: each adds the sub-variants the ones before it did not give. Every donor is translated
  * against the base card as shipped, never against what an earlier donor added, so a merged build holds nothing a
  * build from one of the donors alone would not.
+ *
+ * [generate]'s fiveGOnly cards (res_twca_routes.py `--endc-nrca-donor`) give EN-DC and NR-CA combos only, after every
+ * donor: no LTE CA comes from them, so the LTE build is the one without them. They may come from another phone's
+ * firmware; their rows are translated to the phone card's own resources and checked like any donor's.
  */
 object RfCardGenerator {
 
@@ -293,7 +297,10 @@ object RfCardGenerator {
         nrca: Boolean = false,
     ): Result = generate(baseMbn, listOf("" to donorMbn), targets, ulCa, lowerMimo, endc, nrca = nrca)
 
-    /** [generate] from several [donors] (card id → MBN), the first one first: the later ones only add what is missing. */
+    /**
+     * [generate] from several [donors] (card id → MBN), the first one first: the later ones only add what is missing.
+     * [fiveGOnly] (card id → MBN) add EN-DC and NR-CA combos only, after every donor (see the class).
+     */
     fun generate(
         baseMbn: ByteArray,
         donors: List<Pair<String, ByteArray>>,
@@ -303,6 +310,7 @@ object RfCardGenerator {
         endc: Boolean = false,
         cache: DonorCache? = null,
         nrca: Boolean = false,
+        fiveGOnly: List<Pair<String, ByteArray>> = emptyList(),
     ): Result {
         require(donors.isNotEmpty()) { "no donor card" }
         val base: CardRes
@@ -312,6 +320,7 @@ object RfCardGenerator {
         val baseResources: List<List<Int>>
         val baseLna: Map<Int, Set<Pair<Int, Int>>>
         val targets: List<String>
+        val fiveGRaws: List<Pair<String, ByteArray>>
         try {
             base = readCard(baseMbn)
             baseTables = routeNodeTables(base.raw)
@@ -321,6 +330,7 @@ object RfCardGenerator {
             val shared = BaseTables(baseTables, baseRows, baseResources, baseLna)
             val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
             targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
+            fiveGRaws = fiveGOnly.map { (card, mbn) -> card to readCard(mbn).raw }
             donorCards = donorRaws.map { (card, raw) ->
                 if (cache == null || card.isEmpty()) Donor(card, raw, ulCa, targets, shared, wanted == null)
                 else cache.donors.getOrPut(card to wanted) { Donor(card, raw, ulCa, targets, shared, wanted == null) } as Donor
@@ -332,11 +342,12 @@ object RfCardGenerator {
         }
         // Descriptors are copied from the donor as they are, so they must be in the base card's layout ([RfDescriptor]).
         val baseSize = baseTables.descriptors.firstOrNull()?.bytes?.size
-        val otherLayout = donorCards.filter { it.index.descriptors.firstOrNull()?.bytes?.size != baseSize }
+        val otherLayout = donorCards.filter { it.index.descriptors.firstOrNull()?.bytes?.size != baseSize }.map { it.card } +
+            fiveGRaws.filter { routeNodeTables(it.second).descriptors.firstOrNull()?.bytes?.size != baseSize }.map { it.first }
         if (otherLayout.isNotEmpty()) {
             return rejected(
                 targets,
-                otherLayout.map { "donor ${it.card}: its route descriptors are not in the phone card's layout ($baseSize bytes)" },
+                otherLayout.map { "donor $it: its route descriptors are not in the phone card's layout ($baseSize bytes)" },
             )
         }
         // res_twca_routes.py main: the base must round-trip, or a rebuilt card would not be comparable to it.
@@ -580,30 +591,31 @@ object RfCardGenerator {
         val rebuilt = RfCardMbn.parseSegment(segment).items.first { it.path == baseResPath }
         check(rebuilt.data!!.contentEquals(dat)) { "MCFG segment validation failed" }
 
-        // res_twca_routes.py --endc: the EN-DC combos go on top of the LTE build ([RfCardEndc]).
+        // res_twca_routes.py --endc: the EN-DC combos go on top of the LTE build ([RfCardEndc]); then the fiveGOnly cards'.
+        val fiveGDonors = donorCards.map { it.card to it.raw } + fiveGRaws
         var outRaw = newRaw
         var outDat = dat
         var endcSummary: RfCardEndc.Summary? = null
         if (endc) {
             val reports = ArrayList<Pair<String, RfCardEndc.Summary>>()
             val skipped = LinkedHashMap<String, String>()
-            for (donor in donorCards) {
+            for ((card, raw) in fiveGDonors) {
                 // A donor whose EN-DC step fails leaves only its EN-DC combos out: outRaw stays as it was before it.
                 val built = try {
                     val bands = if (wanted == null) null else RfCardEndc.DEFAULT_LTE_BANDS to RfCardEndc.DEFAULT_NR_BANDS
                     RfCardEndc.add(
-                        outRaw, base.raw, donor.raw, cardCmn(base), bands?.first, bands?.second, lowerMimo,
-                        cache?.endc, donor.card,
+                        outRaw, base.raw, raw, cardCmn(base), bands?.first, bands?.second, lowerMimo,
+                        cache?.endc, card,
                     )
                 } catch (error: IllegalArgumentException) {
-                    skipped[donor.card] = error.message.orEmpty()
+                    skipped[card] = error.message.orEmpty()
                     continue
                 } catch (error: IllegalStateException) {
-                    skipped[donor.card] = error.message.orEmpty()
+                    skipped[card] = error.message.orEmpty()
                     continue
                 }
                 outRaw = built.first
-                reports.add(donor.card to built.second)
+                reports.add(card to built.second)
             }
             endcSummary = RfCardEndc.mergeSummaries(reports, skipped, RfCardEndc.endcCount(base.raw))
             check(rrcRecords(outRaw) == records) { "EN-DC step changed the LTE records" }
@@ -620,22 +632,22 @@ object RfCardGenerator {
             val endcAfter = RfCardEndc.endcCount(outRaw)
             val reports = ArrayList<Pair<String, RfCardNrca.Summary>>()
             val skipped = LinkedHashMap<String, String>()
-            for (donor in donorCards) {
+            for ((card, raw) in fiveGDonors) {
                 // A donor whose NR-CA step fails leaves only its NR-CA combos out: outRaw stays as it was before it.
                 val built = try {
                     RfCardNrca.add(
-                        outRaw, base.raw, donor.raw, cardCmn(base), if (wanted == null) null else RfCardEndc.DEFAULT_NR_BANDS, ulCa,
-                        cache?.endc, donor.card,
+                        outRaw, base.raw, raw, cardCmn(base), if (wanted == null) null else RfCardEndc.DEFAULT_NR_BANDS, ulCa,
+                        cache?.endc, card,
                     )
                 } catch (error: IllegalArgumentException) {
-                    skipped[donor.card] = error.message.orEmpty()
+                    skipped[card] = error.message.orEmpty()
                     continue
                 } catch (error: IllegalStateException) {
-                    skipped[donor.card] = error.message.orEmpty()
+                    skipped[card] = error.message.orEmpty()
                     continue
                 }
                 outRaw = built.first
-                reports.add(donor.card to built.second)
+                reports.add(card to built.second)
             }
             nrcaSummary = RfCardNrca.mergeSummaries(reports, skipped, RfCardNrca.nrcaCount(base.raw))
             check(rrcRecords(outRaw) == records) { "NR-CA step changed the LTE records" }

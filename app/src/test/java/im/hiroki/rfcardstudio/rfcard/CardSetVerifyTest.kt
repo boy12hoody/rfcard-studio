@@ -18,6 +18,11 @@ import java.util.concurrent.Future
  * RFCARD_VERIFY_BASES limits the bases (comma separated card ids); RFCARD_VERIFY_OUT names the report folder (default
  * app/build/cardset-verify). Skipped when RFCARD_VERIFY is not set.
  *
+ * RFCARD_VERIFY_MORE names a folder of cards from another firmware: each base then also gets the merged build with
+ * them as EN-DC / NR-CA only cards ([RfCardGenerator.generate] fiveGOnly, by card id, ids the firmware has left out),
+ * row "merged+more". It fails when its LTE records are not those of the build without them, or it holds fewer EN-DC
+ * or NR-CA combos.
+ *
  * A build fails the check when it throws, when it is rejected for any reason but "nothing to build" (the donor has
  * nothing the base can take), when a donor's EN-DC or NR-CA step was left out for any reason but a card without such
  * a table ([assertNoFailedEndc], [assertNoFailedNrca]), when a row breaks the receiver rules ([receiverClashes]), when
@@ -31,6 +36,9 @@ import java.util.concurrent.Future
  * SHA-256, for tools/verify/legacy_parity.py. A legacy build fails when it throws, when any of its checks fails, when
  * it is rejected for anything but "nothing to build", or when the merged build holds fewer combos than the best single.
  */
+/** The row of the merged build with RFCARD_VERIFY_MORE's cards. */
+private const val MERGED_MORE = "merged+more"
+
 class CardSetVerifyTest {
 
     /**
@@ -84,11 +92,15 @@ class CardSetVerifyTest {
             ?.let { "${it.size} rows break the receiver rules: ${it.take(3).joinToString("; ")}" }
             ?: nrcaProblem(baseRaw, result.raw!!)
 
-    private fun generate(base: ByteArray, donors: List<Pair<String, ByteArray>>): RfCardGenerator.Result =
+    private fun generate(
+        base: ByteArray,
+        donors: List<Pair<String, ByteArray>>,
+        fiveGOnly: List<Pair<String, ByteArray>> = emptyList(),
+    ): RfCardGenerator.Result =
         RfCardGenerator.generate(
             base, donors, null,
             RfCardGenerator.DEFAULT_UL_CA, RfCardGenerator.DEFAULT_LOWER_MIMO, RfCardGenerator.DEFAULT_ENDC,
-            nrca = RfCardGenerator.DEFAULT_NRCA,
+            nrca = RfCardGenerator.DEFAULT_NRCA, fiveGOnly = fiveGOnly,
         )
 
     @Test
@@ -116,6 +128,13 @@ class CardSetVerifyTest {
             .ifEmpty { cards.keys.toList() }
         val missing = bases.filter { it !in cards }
         assertTrue("no card file for base(s) $missing", missing.isEmpty())
+        val moreRoot = System.getenv("RFCARD_VERIFY_MORE").orEmpty().trim()
+        val more = if (moreRoot.isEmpty()) emptyList() else File(moreRoot).walkTopDown()
+            .filter { it.isFile }
+            .mapNotNull { f -> RfCardPhone.cardOf(f.name)?.takeIf { it !in cards }?.let { it to f } }
+            .toList().sortedBy { it.first }.distinctBy { it.first }
+            .map { (card, f) -> card to f.readBytes() }
+        assertTrue("RFCARD_VERIFY_MORE: no card there the firmware lacks", moreRoot.isEmpty() || more.isNotEmpty())
         val out = File(System.getenv("RFCARD_VERIFY_OUT").orEmpty().ifEmpty { "build/cardset-verify" }).apply { mkdirs() }
 
         val baseRaws = bases.associateWith { readCard(cards.getValue(it)).raw }
@@ -149,10 +168,13 @@ class CardSetVerifyTest {
                     val ranked = RfCardDonor.rank(accepted.map { RfCardDonor.Candidate(it.donor, it.result!!, null, null) })
                     val rankOf = ranked.withIndex().associate { (i, c) -> c.card to i + 1 }
                     val all = rows.map { r -> rankOf[r.donor]?.let { Row(r.base, r.donor, r.status, it, r.result, r.note, r.sha) } ?: r }.toMutableList()
+                    // The build without more cards, whole: the rows keep only its summary.
+                    var plain: RfCardGenerator.Result? = null
                     if (ranked.size >= 2) {
                         val best = ranked.first().result.summary!!
                         all += try {
                             val result = generate(cards.getValue(base), ranked.map { it.card to cards.getValue(it.card) })
+                            plain = result
                             val s = result.summary
                             val note = when {
                                 !result.accepted -> result.rejections.joinToString("; ")
@@ -169,6 +191,29 @@ class CardSetVerifyTest {
                             Row(base, RfCardDonor.MERGED, "FAIL", 0, null, "${error.javaClass.simpleName}: ${error.message}")
                         }
                     }
+                    if (more.isNotEmpty() && ranked.isNotEmpty()) {
+                        // Without more cards, the LTE build is the merged one, or the only donor's.
+                        val without = plain ?: generate(cards.getValue(base), ranked.map { it.card to cards.getValue(it.card) })
+                        val order = "order " + ranked.joinToString(",") { it.card } + "; more " + more.joinToString(",") { it.first }
+                        all += try {
+                            val result = generate(cards.getValue(base), ranked.map { it.card to cards.getValue(it.card) }, more)
+                            val s = result.summary
+                            val p = without.summary
+                            val note = when {
+                                !result.accepted -> result.rejections.joinToString("; ")
+                                p == null || without.raw == null -> "no build without more cards to compare"
+                                endcProblem(result) != null -> endcProblem(result)!!
+                                receiverProblem(baseRaws.getValue(base), result) != null -> receiverProblem(baseRaws.getValue(base), result)!!
+                                rrcRecords(result.raw!!) != rrcRecords(without.raw!!) -> "LTE records differ from the build without more cards"
+                                (s!!.endc?.endcAfter ?: 0) < (p.endc?.endcAfter ?: 0) -> "EN-DC ${s.endc?.endcAfter} < ${p.endc?.endcAfter} without more cards"
+                                (s.nrca?.nrcaAfter ?: 0) < (p.nrca?.nrcaAfter ?: 0) -> "NR-CA ${s.nrca?.nrcaAfter} < ${p.nrca?.nrcaAfter} without more cards"
+                                else -> ""
+                            }
+                            row(base, MERGED_MORE, if (note.isEmpty()) "accepted" else "FAIL", result, note.ifEmpty { order })
+                        } catch (error: Exception) {
+                            Row(base, MERGED_MORE, "FAIL", 0, null, "${error.javaClass.simpleName}: ${error.message}")
+                        }
+                    }
                     all
                 })
             }
@@ -181,15 +226,19 @@ class CardSetVerifyTest {
             )
             val lines = bases.map { base ->
                 val mine = rows.filter { it.base == base }
-                val accepted = mine.filter { it.status == "accepted" && it.donor != RfCardDonor.MERGED }
+                val accepted = mine.filter { it.status == "accepted" && it.donor != RfCardDonor.MERGED && it.donor != MERGED_MORE }
                 val top = mine.firstOrNull { it.donor == RfCardDonor.MERGED && it.status == "accepted" } ?: mine.firstOrNull { it.rank == 1 }
                 val s = top?.result?.summary
                 val after = if (s == null) "nothing to add" else
                     "LTE ${s.lteBefore}→${s.lteAfter}  EN-DC ${s.endc?.endcBefore}→${s.endc?.endcAfter}  NR-CA ${s.nrca?.nrcaBefore}→${s.nrca?.nrcaAfter}" +
                         if (top.donor == RfCardDonor.MERGED) "" else " (one donor)"
+                val withMore = mine.firstOrNull { it.donor == MERGED_MORE && it.status == "accepted" }?.result?.summary?.let {
+                    "\n       with ${more.size} more cards (EN-DC / NR-CA only): LTE ${it.lteBefore}→${it.lteAfter}  " +
+                        "EN-DC ${it.endc?.endcBefore}→${it.endc?.endcAfter}  NR-CA ${it.nrca?.nrcaBefore}→${it.nrca?.nrcaAfter}"
+                }.orEmpty()
                 "%-6s donors %2d/%2d  best %-6s %s  failures %d".format(
                     base, accepted.size, cards.size - 1, mine.firstOrNull { it.rank == 1 }?.donor ?: "-", after, mine.count { it.status == "FAIL" },
-                )
+                ) + withMore
             }
             val failures = rows.filter { it.status == "FAIL" }
             val summary = buildString {

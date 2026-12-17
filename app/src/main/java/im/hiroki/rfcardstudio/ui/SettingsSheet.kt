@@ -62,6 +62,10 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
                 HorizontalDivider()
             }
             LookFor(state.options, idle, model::change)
+            state.moreCards?.let { more ->
+                HorizontalDivider()
+                MoreCardsPart(more, state.options, idle, model::change)
+            }
             state.phone?.subband?.let { subband ->
                 HorizontalDivider()
                 SubBands(subband, state.options, state.subbandCheck, idle, model, onAsk)
@@ -210,9 +214,28 @@ private fun LookFor(options: Options, idle: Boolean, onChange: (Options) -> Unit
     SwitchRow(R.string.option_nrca, R.string.option_nrca_note, options.nrca, idle) { onChange(options.copy(nrca = it)) }
     SwitchRow(R.string.option_ul_ca, R.string.option_ul_ca_note, options.ulCa, idle) { onChange(options.copy(ulCa = it)) }
     SwitchRow(R.string.option_lower_mimo, R.string.option_lower_mimo_note, options.lowerMimo, idle) { onChange(options.copy(lowerMimo = it)) }
-    // The sub-band switch has its own part and stays as it is.
-    val defaults = Options(subBands = options.subBands)
+    // The sub-band and more-cards switches have parts of their own and stay as they are.
+    val defaults = Options(subBands = options.subBands, moreCards = options.moreCards)
     if (options != defaults) TextButton({ onChange(defaults) }, enabled = idle) { Text(stringResource(R.string.options_reset)) }
+}
+
+/**
+ * EN-DC and NR-CA from cards of another phone's firmware ([Options.moreCards]): where to put them, which were found,
+ * and the switch.
+ */
+@Composable
+private fun MoreCardsPart(more: MoreCards, options: Options, idle: Boolean, onChange: (Options) -> Unit) = Part(R.string.more_cards_title) {
+    Quiet(stringResource(R.string.more_cards_note))
+    SelectionContainer { Text(more.dir, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+    Quiet(
+        if (more.cards.isEmpty()) stringResource(R.string.more_cards_none)
+        else stringResource(R.string.more_cards_found, more.cards.size, more.cards.joinToString()),
+    )
+    if (more.ignored.isNotEmpty()) Quiet(stringResource(R.string.more_cards_ignored, more.ignored.joinToString()))
+    SwitchRow(R.string.option_more_cards, R.string.option_more_cards_note, options.moreCards, idle && more.cards.isNotEmpty()) {
+        onChange(options.copy(moreCards = it))
+    }
+    if (options.moreCards && !options.endc && !options.nrca) Quiet(stringResource(R.string.more_cards_needs_5g))
 }
 
 @Composable

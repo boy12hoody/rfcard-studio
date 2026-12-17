@@ -28,7 +28,7 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 
 | Phone | Chip | Status |
 |---|---|---|
-| OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500); written on 12/16, runs normally. 1.3.0 adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA, checked offline on all 43 cards; written on 12/17, the modem came back |
+| OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500); written on 12/16, runs normally. 1.3.0 adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA, checked offline on all 43 cards; written on 12/17, the modem came back. 1.4.0 can also take EN-DC and NR-CA combos, and only those, from another phone's cards: with the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max firmware (SM8850, xiaomi.eu OS3.0.310.0), 509 → 656 EN-DC and 1696 → 2068 NR-CA, LTE CA unchanged; checked offline on all 43 cards, written on 12/17, the modem came back |
 | OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1097 LTE CA, 76 → 589 EN-DC, 113 → 1060 NR-CA (1.3.0) |
 | OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
 | OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 427 LTE CA, 82 → 545 EN-DC, 133 → 587 NR-CA (1.3.0). Which card the China model loads is not known yet |
@@ -50,6 +50,12 @@ You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or l
    it private: it holds the IMEI and the radio calibration.
 
 To go back: settings (top right) → **Remove the override**.
+
+**Cards from another phone.** Put `rf_config_NNNN_0_0.mbn` files from another phone's firmware in
+`Android/data/im.hiroki.rfcardstudio/files/more-cards/` and turn on the switch in settings. They add EN-DC and NR-CA
+combos only, after the phone's own cards, to the **All** build; LTE CA still comes from the phone's own cards. Their
+routes are translated to the phone's paths and checked like any card's, but they were laid out for other hardware, and
+whether a newer chip's cards (SM8850 on an SM8750 phone, say) encode bandwidths and antennas the same way is not known.
 
 The app is in English, 繁體中文, 简体中文 and 日本語, and has no permissions: it never goes online.
 

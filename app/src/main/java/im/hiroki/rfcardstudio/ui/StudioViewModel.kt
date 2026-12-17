@@ -107,6 +107,20 @@ data class Options(
     val nrca: Boolean = RfCardGenerator.DEFAULT_NRCA,
     /** Add the B28 / n28 sub-bands; only while their calibration is in place. */
     val subBands: Boolean = false,
+    /**
+     * Take EN-DC and NR-CA combos from the cards put in [MoreCards.dir] as well (another phone's firmware), in the
+     * merged build only; LTE CA still comes from the phone's own cards alone ([RfCardDonor.choose]).
+     */
+    val moreCards: Boolean = false,
+)
+
+/** Cards from elsewhere for EN-DC and NR-CA ([Options.moreCards]): the app's folder, and the ones found there. */
+data class MoreCards(
+    val dir: String,
+    /** Card ids found, in order. */
+    val cards: List<String> = emptyList(),
+    /** Files there that are left out: the name is not an RF card's, or the phone has a card of that id. */
+    val ignored: List<String> = emptyList(),
 )
 
 sealed interface Notice {
@@ -153,6 +167,7 @@ data class UiState(
     val rebootDue: Boolean = false,
     /** The last read-only sub-band check on this phone. */
     val subbandCheck: SubbandCheckDone? = null,
+    val moreCards: MoreCards? = null,
 )
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -168,6 +183,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             endc = saved.getBoolean("endc", d.endc),
             nrca = saved.getBoolean("nrca", d.nrca),
             subBands = saved.getBoolean("sub_bands", d.subBands),
+            moreCards = saved.getBoolean("more_cards", d.moreCards),
         )
     }
 
@@ -177,7 +193,27 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         .putBoolean("endc", options.endc)
         .putBoolean("nrca", options.nrca)
         .putBoolean("sub_bands", options.subBands)
+        .putBoolean("more_cards", options.moreCards)
         .apply()
+
+    /** The app's folder for cards from elsewhere (Android/data/im.hiroki.rfcardstudio/files/more-cards/). */
+    private fun moreCardsDir(): File = app.getExternalFilesDir("more-cards") ?: File(app.filesDir, "more-cards").apply { mkdirs() }
+
+    /**
+     * The cards in [moreCardsDir], card id → file, by id. A card whose id the phone has is left out: the id names it in
+     * the build, and the phone's own card of that id is the one to use.
+     */
+    private fun findMoreCards(phoneCards: Set<String>): Pair<MoreCards, Map<String, File>> {
+        val dir = moreCardsDir()
+        val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+        val found = java.util.TreeMap<String, File>()
+        val ignored = ArrayList<String>()
+        for (file in files) {
+            val card = RfCardPhone.cardOf(file.name)
+            if (card == null || card in phoneCards || card in found) ignored += file.name else found[card] = file
+        }
+        return MoreCards(dir.absolutePath, found.keys.toList(), ignored) to found
+    }
     val state: StateFlow<UiState> get() = current
 
     init {
@@ -253,7 +289,10 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             subband.inPlace -> true
             else -> null
         }
-        current.update { it.copy(phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options) }
+        val more = findMoreCards(cards.keys).first
+        current.update {
+            it.copy(phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options, moreCards = more)
+        }
     }
 
     /** Built once per card: reading and trying every card takes a few seconds. */
@@ -400,7 +439,12 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             val files = RfCardPhone.read(paths.values)
             val cards = paths.mapValues { files.getValue(it.value) }
             val base = cards[phone.card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, phone.card)
-            val choice = RfCardDonor.choose(phone.card, base, cards, null, phone.scan, null, options.ulCa, options.lowerMimo, options.endc, options.nrca)
+            val (more, moreFiles) = findMoreCards(cards.keys)
+            current.update { it.copy(moreCards = more) }
+            val fiveGOnly = if (options.moreCards && (options.endc || options.nrca)) moreFiles.mapValues { it.value.readBytes() } else emptyMap()
+            val choice = RfCardDonor.choose(
+                phone.card, base, cards, null, phone.scan, null, options.ulCa, options.lowerMimo, options.endc, options.nrca, fiveGOnly,
+            )
             val preview = (choice.merged ?: choice.best)?.let { preview(it, phone) }
             current.update { it.copy(choice = choice, preview = preview) }
         }

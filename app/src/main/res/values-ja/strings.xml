@@ -172,4 +172,12 @@
     <string name="subband_check_blocked">ここで止まります：</string>
     <string name="subband_check_saved">レポートの保存先：%1$s</string>
     <string name="subband_check_copy">レポートをコピー</string>
+    <string name="more_cards_title">ほかの端末のカード</string>
+    <string name="more_cards_note">ほかの端末のファームウェアにある rf_config_NNNN_0_0.mbn をこのフォルダに置いてください。これらのカードはEN-DCとNR-CAの組み合わせだけを、この端末のカードの後に、「すべて」のビルドでのみ追加します。LTE CAは引き続きこの端末のカードだけから取ります。経路はこの端末の経路に置き換え、ほかのカードと同じように検査しますが、もとは別のハードウェア向けのものです。</string>
+    <string name="more_cards_none">フォルダにカードがありません。</string>
+    <string name="more_cards_found">%1$d枚：%2$s</string>
+    <string name="more_cards_ignored">使わないもの（RFカードのファイルではない、または同じ番号のカードがこの端末にある）：%1$s</string>
+    <string name="option_more_cards">EN-DCとNR-CAに使う</string>
+    <string name="option_more_cards_note">切り替えたら組み合わせをもう一度探してください。</string>
+    <string name="more_cards_needs_5g">これらのカードで追加するには、上のEN-DCかNR-CAの組み合わせをオンにしてください。</string>
 </resources>

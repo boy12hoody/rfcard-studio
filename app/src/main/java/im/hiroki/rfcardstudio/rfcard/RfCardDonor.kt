@@ -21,6 +21,10 @@ import java.util.concurrent.Executors
  * [Choice.merged] takes every accepted card at once in that order: the first one whole, the others only for what is
  * still missing ([RfCardGenerator.generate]), so the merged build starts with [Choice.best]. On the OnePlus 13 that
  * is 0850, so the merged build holds all of its build unchanged.
+ *
+ * Cards from elsewhere ([choose]'s fiveGOnly, such as another phone's firmware) go into the merged build only, after
+ * the phone's own cards, by card id, and give EN-DC and NR-CA combos only ([RfCardGenerator.generate]): the LTE build
+ * stays the one from the phone's own cards. The single builds never take them.
  */
 object RfCardDonor {
 
@@ -34,7 +38,10 @@ object RfCardDonor {
         val ranked: List<Candidate>,
         /** Why the RFFE match was left out of the ranking; null when the scan was read. */
         val scanProblem: String?,
-        /** The build from all accepted donors together ([MERGED]); null when fewer than two were accepted. */
+        /**
+     * The build from all accepted donors together ([MERGED]), with the fiveGOnly cards; null when fewer than two were
+     * accepted and there are no fiveGOnly cards.
+     */
         val merged: Candidate? = null,
     )
 
@@ -59,7 +66,7 @@ object RfCardDonor {
     /**
      * Builds [base] with each candidate (card id → MBN bytes, the base's own card left out) and ranks the accepted
      * ones as the class says. [scan] is `/rfc/rffe_scan/rffe_scan.dat`, or null when it could not be read
-     * ([scanError] then says why).
+     * ([scanError] then says why). [fiveGOnly] (card id → MBN) only add EN-DC and NR-CA combos to the merged build.
      */
     fun choose(
         baseCard: String,
@@ -72,6 +79,7 @@ object RfCardDonor {
         lowerMimo: Boolean = false,
         endc: Boolean = false,
         nrca: Boolean = false,
+        fiveGOnly: Map<String, ByteArray> = emptyMap(),
     ): Choice {
         var scanProblem: String? = null
         val phone = if (scan == null) {
@@ -115,8 +123,11 @@ object RfCardDonor {
         }
         val accepted = rank(tried.filter { it.result.accepted })
         val order = accepted
-        val merged = if (order.size < 2) null else {
-            val result = RfCardGenerator.generate(base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache, nrca)
+        val extra = fiveGOnly.toSortedMap().map { it.key to it.value }
+        val merged = if (order.isEmpty() || order.size < 2 && extra.isEmpty()) null else {
+            val result = RfCardGenerator.generate(
+                base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache, nrca, extra,
+            )
             if (result.accepted) Candidate(MERGED, result, null, null) else null
         }
         return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem, merged)

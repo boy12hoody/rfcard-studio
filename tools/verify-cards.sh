@@ -2,7 +2,7 @@
 # Checks the generator on every RF card of a firmware (CardSetVerifyTest), then rebuilds a sample with the Python
 # tools to compare (tools/verify/python_parity.py). Nothing is written to a phone.
 #
-#   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR]
+#   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR] [--more DIR]
 #
 # SOURCE is one of:
 #   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too), or, for
@@ -17,13 +17,15 @@
 # --bases limits the phone cards checked (default: every card). --parity N rebuilds the merged and best single build
 # of N bases spread by card size with res_twca_routes.py (default 4; "all" for every base, "none" to skip); --tools
 # names qcom-rfcard-efs-override/tools (default ~/GitHub/qcom-rfcard-efs-override/tools).
+# --more DIR adds, for each base, the merged build with DIR's cards (another firmware's) as EN-DC / NR-CA only cards, as
+# the app's "Cards from another phone" switch builds it; Python parity rebuilds those too.
 # The report goes to app/build/cardset-verify/NAME/ (summary.txt, report.tsv).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 here="$repo/tools/verify"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/rfcard-studio"
-bases="" parity="4" region="" tools="$HOME/GitHub/qcom-rfcard-efs-override/tools"
+bases="" parity="4" region="" more="" tools="$HOME/GitHub/qcom-rfcard-efs-override/tools"
 
 [ $# -ge 1 ] || { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; exit 2; }
 source="$1"; shift
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     --bases) bases="$2"; shift 2 ;;
     --parity) parity="$2"; shift 2 ;;
     --tools) tools="$2"; shift 2 ;;
+    --more) more="$(cd "$2" && pwd)"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -74,7 +77,7 @@ out="$repo/app/build/cardset-verify/$name"
 rm -rf "$out"
 echo "checking $rf"
 status=0
-(cd "$repo" && RFCARD_VERIFY="$rf" RFCARD_VERIFY_BASES="$bases" RFCARD_VERIFY_OUT="$out" \
+(cd "$repo" && RFCARD_VERIFY="$rf" RFCARD_VERIFY_BASES="$bases" RFCARD_VERIFY_OUT="$out" RFCARD_VERIFY_MORE="$more" \
   ./gradlew -q :app:testDebugUnitTest --tests '*CardSetVerifyTest*' --rerun) >/dev/null 2>&1 || status=$?
 if [ -f "$out/summary.txt" ] || [ -f "$out/legacy-summary.txt" ]; then
   for f in summary.txt legacy-summary.txt; do [ -f "$out/$f" ] && cat "$out/$f"; done
@@ -93,7 +96,7 @@ fi
 
 if [ -f "$out/report.tsv" ] && [ "$parity" != "none" ] && [ "$parity" != "0" ]; then
   if [ -d "$tools" ]; then
-    python3 "$here/python_parity.py" "$out/report.tsv" "$rf" --tools "$tools" --bases "$parity" || status=1
+    python3 "$here/python_parity.py" "$out/report.tsv" "$rf" --tools "$tools" --bases "$parity" ${more:+--more "$more"} || status=1
   else
     echo "Python tools not found at $tools; parity skipped" >&2
   fi

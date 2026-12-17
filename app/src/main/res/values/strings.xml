@@ -174,4 +174,12 @@
     <string name="subband_check_blocked">It stops here:</string>
     <string name="subband_check_saved">Report saved to %1$s</string>
     <string name="subband_check_copy">Copy the report</string>
+    <string name="more_cards_title">Cards from another phone</string>
+    <string name="more_cards_note">Put rf_config_NNNN_0_0.mbn files from another phone\'s firmware in this folder. They add EN-DC and NR-CA combos only, after this phone\'s own cards, in the “All” build; LTE CA still comes from this phone\'s cards alone. Their routes are translated to this phone\'s paths and checked like any other card\'s, but they were laid out for other hardware.</string>
+    <string name="more_cards_none">No cards in the folder.</string>
+    <string name="more_cards_found">%1$d cards: %2$s</string>
+    <string name="more_cards_ignored">Left out (not an RF card file, or this phone has a card with that number): %1$s</string>
+    <string name="option_more_cards">Use them for EN-DC and NR-CA</string>
+    <string name="option_more_cards_note">Find combos again after changing this.</string>
+    <string name="more_cards_needs_5g">Turn on EN-DC or NR-CA combos above for these cards to add anything.</string>
 </resources>
