@@ -21,6 +21,11 @@ it, the app searches both mounts. Each MBN is ELF32 with an MCFG segment holding
 
 Neither is in EFS by default. When **both** are, the modem reads them instead of the MBN's. One alone is ignored.
 
+SM8850 and SM8975 cards (OnePlus 15, 15R and 16, POCO F8 Ultra) also hold `/rfc/device_lut/` and `/rfc/device_settings/` files: which
+settings go with which RF part. The app leaves them alone. The modem loads the MBN with an override in place as well, and
+its code for these files reads the MBN's when EFS has none (findings.md, «The other files in SM8850 and SM8975
+cards»); that has not been seen on such a phone yet.
+
 The OnePlus 16 (SM8975) names its cards with a version, `rf_config_0601_0_0_0170.mbn`, and ships three of them twice:
 0650, 0651 and 0660 as `_0170` and `_0173`. Both versions carry the same `/rfc/0650_0_res.dat`. In PYB110's firmware
 one of each pair is a stub without a single combo or route (the modem's `mcfg_hw/rfs_config` folders list board

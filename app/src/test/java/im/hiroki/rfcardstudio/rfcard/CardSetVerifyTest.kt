@@ -103,6 +103,21 @@ class CardSetVerifyTest {
             nrca = RfCardGenerator.DEFAULT_NRCA, fiveGOnly = fiveGOnly,
         )
 
+    /**
+     * What the cards hold besides res and cmn, so that a new phone's firmware shows what the app does not look at: the
+     * folders of the small EFS files (item type 26, res_roundtrip.py unread_files) and other item types; null for none.
+     */
+    private fun notBuilt(cards: Collection<ByteArray>): String? {
+        val held = sortedMapOf<String, Int>()
+        for (mbn in cards) {
+            RfCardMbn.parseSegment(RfCardMbn.mcfgSegment(mbn)).items.filter { it.type != 27 }.map { item ->
+                if (item.type == 26) String(item.raw, 12, u16le(item.raw, 10)).trimEnd('\u0000').substringBeforeLast('/')
+                else "item type ${item.type}"
+            }.distinct().forEach { held.merge(it, 1, Int::plus) }
+        }
+        return held.takeIf { it.isNotEmpty() }?.let { "besides res and cmn: " + it.entries.joinToString { (what, n) -> "$what on $n cards" } }
+    }
+
     @Test
     fun everyCardAsTheBase() {
         val root = System.getenv("RFCARD_VERIFY").orEmpty().trim()
@@ -247,6 +262,7 @@ class CardSetVerifyTest {
                 appendLine("$root: ${cards.size} cards, ${bases.size} bases, ${rows.size} builds, ${failures.size} failures, %.1f s".format(seconds))
                 if (unread.isNotEmpty()) appendLine("card files the app does not take: $unread")
                 if (unpicked.isNotEmpty()) appendLine("versions left for another of the same card: $unpicked")
+                notBuilt(cards.values)?.let(::appendLine)
                 lines.forEach(::appendLine)
                 failures.take(50).forEach { appendLine("FAIL base ${it.base} donor ${it.donor}: ${it.note}") }
             }
