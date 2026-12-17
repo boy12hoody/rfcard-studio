@@ -18,13 +18,14 @@ import java.io.File
  * rfnv_twin_cal.py, oem_nvbk_patch.py; docs/findings.md 2026-12-16/17), which ran on that phone without a crash.
  * The fixtures are the phone's own NV backups and factory calibration, so they are never in the repo: RFCARD_SUBBAND
  * names a folder with
- *   rf_config_0542_0_0.mbn, rf_config_0850_0_0.mbn   base and donor cards
+ *   rf_config_0542_0_0.mbn, rf_config_0543_0_0.mbn   base and donor cards: the same board
+ *   rf_config_0850_0_0.mbn                   another board, which splits B28 too
  *   res-in.dat            a res (EFS layout) the sub-bands go on
  *   rfnv-stock/000NNNNN   EFS /nv/item_files/rfnv, stock
  *   rfnv-twin/000NNNNN    rfnv_twin_cal.py's outputs
  *   dynamic.img, static.img                   oplusdycnvbk, and the static image the modem reads (RF id 3 here)
- *   rf_config_0543_0_0.mbn                   the card with 0542's front end
- *   expected/cmn.dat, res.dat (donor 0850), cmn-0543.dat, res-0543.dat, dynamic.img, static.img (either donor)
+ *   expected/cmn-0543.dat, res-0543.dat, dynamic.img, static.img
+ *   parity.tsv            res_subband.py's results for every pair of cards of some firmwares (see [everyPairMatchesResSubband])
  */
 class SubbandCalTest {
     private fun root(): File {
@@ -40,7 +41,7 @@ class SubbandCalTest {
 
     private fun subbandCmn(): RfCardSubband.Cmn {
         val base = dats("0542").first { it.name.endsWith("_cmn.dat") }
-        val donor = dats("0850").first { it.name.endsWith("_cmn.dat") }
+        val donor = dats("0543").first { it.name.endsWith("_cmn.dat") }
         return RfCardSubband.cmn(raw(base), raw(donor), base.mbn[1].toInt() and 0xFF)
     }
 
@@ -54,16 +55,17 @@ class SubbandCalTest {
         val cmn = subbandCmn()
         assertEquals(twins, cmn.twins)
         assertEquals(RfCardSubband.SUPPORTED, cmn.split.keys)
-        assertArrayEquals(file("expected/cmn.dat"), cmn.efs)
-        assertEquals(listOf(76, 77, 78, 79), cmn.report.map { it.donor })
+        assertArrayEquals(file("expected/cmn-0543.dat"), cmn.efs)
+        assertEquals(listOf(73, 74, 77, 79), cmn.report.map { it.donor })
+        assertTrue(cmn.report.all { it.sameChain })
     }
 
     @Test
     fun resMatchesResSubband() {
         val cmn = subbandCmn()
-        val donorRes = raw(dats("0850").first { it.name.endsWith("_res.dat") })
+        val donorRes = raw(dats("0543").first { it.name.endsWith("_res.dat") })
         val out = RfCardSubband.resEfs(file("res-in.dat"), donorRes, cmn)
-        assertArrayEquals(file("expected/res.dat"), out)
+        assertArrayEquals(file("expected/res-0543.dat"), out)
         // The route side still reads.
         RfCardInspect.contents(out)
         // On the card's own RES too (findings: n28 12 + 2 records -> 24 + 4, B28 left as it is).
@@ -83,12 +85,55 @@ class SubbandCalTest {
         }.toMap()
         assertTrue(cards.size > 20)
         val source = RfCardSubband.pickDonor("0542", cards)!!
-        // 0550-0552 and 0680-0682 refuse (0682 only on the RES side); 0850 fits but is another front end; 0541 gives the
-        // same files as 0543 and is less like the whole card.
+        // 0541 gives the same files as 0543 and is less like the whole card; every other card is another board (0850's B28
+        // amplifier is on another bus).
         assertEquals("0543", source.donor)
         assertTrue(source.sameFrontEnd)
         assertArrayEquals(file("expected/cmn-0543.dat"), source.cmn.efs)
         assertArrayEquals(file("expected/res-0543.dat"), RfCardSubband.resEfs(file("res-in.dat"), source.donorResRaw, source.cmn))
+    }
+
+    /**
+     * Every card without a B28 / n28 split against every card with one, as res_subband.py does it: the same refusals and the
+     * same files. The OnePlus 15's China cards (0301-0305) take the India ones' split (0306-0308), whose chains number the
+     * same devices otherwise.
+     */
+    @Test
+    fun everyPairMatchesResSubband() {
+        val rows = File(root(), "parity.tsv").readLines().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }
+        assertTrue(rows.size > 900)
+        var built = 0
+        for ((folder, ofFolder) in rows.groupBy { it[0] }) {
+            val cards = File(folder).listFiles()!!.mapNotNull { f ->
+                Regex("rf_config_(\\d{4})_0_0\\.mbn").matchEntire(f.name)?.let { it.groupValues[1] to f.readBytes() }
+            }.toMap()
+            for ((base, ofBase) in ofFolder.groupBy { it[1] }) {
+                val tries = RfCardSubband.tryDonors(base, cards)
+                val stock = RfCardZlib.decompress(RfCardMbn.rfcardDats(cards.getValue(base)).first { it.name.endsWith("_res.dat") }.efs, 5)
+                for (row in ofBase) {
+                    val source = tries.getValue(row[2]).getOrNull()
+                    val name = "$base <- ${row[2]}"
+                    if (row[3] == "refused") {
+                        assertNull(name, source)
+                        continue
+                    }
+                    assertNotNull("$name: ${tries.getValue(row[2]).exceptionOrNull()}", source)
+                    assertEquals(name, row[3].toInt(), source!!.sharedPaths)
+                    assertEquals(name, row[4].toInt(), source.cmn.report.count { it.sameChain })
+                    assertEquals("$name cmn", row[5], OemNvbk.hex(OemNvbk.sha256(source.cmn.efs)))
+                    val res = RfCardSubband.efsOf(RfCardSubband.res(stock, source.donorResRaw, source.cmn))
+                    assertEquals("$name res", row[6], OemNvbk.hex(OemNvbk.sha256(res)))
+                    built++
+                }
+                val pick = RfCardSubband.choose(base, tries)
+                val donor = pick?.takeIf { it.sameFrontEnd }?.donor
+                val expected = mapOf("0540" to "0543", "0542" to "0543", "0840" to "0850", "0841" to "0850", "0842" to "0850", "0843" to "0850").takeIf { "0542" in cards }
+                    ?: mapOf("0301" to "0308", "0302" to "0308", "0303" to "0308", "0304" to "0308", "0305" to "0308").takeIf { "0305" in cards }
+                    ?: mapOf("0350" to "0352", "0355" to "0352")
+                assertEquals("$folder $base", expected[base], donor)
+            }
+        }
+        assertTrue("$built", built > 100)
     }
 
     @Test
@@ -207,7 +252,7 @@ class SubbandCalTest {
         fun blockers(inputs: SubbandCheck.Inputs) = SubbandCheck.inspect(inputs).also { assertEquals(SubbandCheck.Verdict.BLOCKED, it.verdict); assertNull(it.plan) }.blockers
         val cards = listOf("0542", "0543")
         assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), blockers(checkInputs("0542", listOf("0542"))))
-        assertEquals(listOf("only cards of another front end fit card 0542 (0850: 2 of 4 paths alike)"), blockers(checkInputs("0542", listOf("0542", "0850"))))
+        assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), blockers(checkInputs("0542", listOf("0542", "0850"))))
         assertEquals(
             listOf("no KernelSU (/data/adb/ksud)", "dynamic NV backup (oplusdycnvbk): no partition"),
             blockers(checkInputs("0542", cards).let { SubbandCheck.Inputs(it.phone, it.card, it.cards, false, null, null, it.efs) }),

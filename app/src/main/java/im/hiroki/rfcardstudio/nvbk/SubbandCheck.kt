@@ -76,7 +76,7 @@ object SubbandCheck {
             "donor" to source?.donor,
             "donor_same_front_end" to source?.sameFrontEnd,
             "donors" to tries.mapValues { (_, result) ->
-                result.fold({ s -> mapOf("fits" to true, "same_chains" to s.cmn.report.count { it.sameChain }, "paths" to s.cmn.report.size) },
+                result.fold({ s -> mapOf("fits" to true, "same_chains" to s.cmn.report.count { it.sameChain }, "paths" to s.cmn.report.size, "shared_paths" to s.sharedPaths, "all_paths" to s.paths) },
                     { mapOf("fits" to false, "why" to (it.message ?: it.javaClass.simpleName)) })
             },
         )
@@ -85,7 +85,7 @@ object SubbandCheck {
             notNeeded -> Unit
             source == null -> blockers += "no other card's B28 / n28 split fits card ${inputs.card}"
             !source.sameFrontEnd -> blockers += "only cards of another front end fit card ${inputs.card} (${source.donor}: " +
-                "${source.cmn.report.count { it.sameChain }} of ${source.cmn.report.size} paths alike)"
+                "${source.cmn.report.count { it.sameChain }} of ${source.cmn.report.size} B28 / n28 paths alike, ${source.sharedPaths} of ${source.paths} in all)"
         }
 
         // The backups and what the modem made of them.
