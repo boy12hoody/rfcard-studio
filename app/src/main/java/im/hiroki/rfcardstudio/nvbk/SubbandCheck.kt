@@ -30,6 +30,8 @@ object SubbandCheck {
         val static: Image?,
         /** An EFS /nv/item_files/rfnv file, null when it is not there. */
         val efs: (Int) -> ByteArray?,
+        /** EFS's [BandRange.PATH], null when it is not there. */
+        val bandRange: ByteArray? = null,
     )
 
     enum class Verdict {
@@ -107,6 +109,9 @@ object SubbandCheck {
             if (rfid == null && variants.isNotEmpty()) blockers += "the calibration in EFS is not that of one of the static backup's variants $variants"
         }
         data["nvbk"] = linkedMapOf("dynamic" to dynamicData, "static" to staticData)
+        // Not a blocker: where the backups hold the limit the build takes it out, and elsewhere this says why 28B stays silent.
+        fun limits(image: ByteArray?) = image?.let { BandRange.limits(it, setOfNotNull(rfid, SubbandCal.COMMON)) }.orEmpty().map { "${it.first}-${it.last}" }
+        data["b28_limit"] = linkedMapOf("efs" to BandRange.limit(inputs.bandRange)?.let { "${it.first}-${it.last}" }, "dynamic" to limits(dynamic), "static" to limits(static))
 
         // The build, in memory.
         var plan: SubbandCal.Plan? = null

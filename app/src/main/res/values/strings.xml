@@ -160,6 +160,8 @@
     <string name="subband_pending">The calibration module is installed. Restart the phone for the modem to load it.</string>
     <string name="subband_removing">The calibration module goes at the next restart.</string>
     <string name="subband_active">Calibration in place for paths %1$s (split from card %2$s).</string>
+    <string name="subband_limited">The modem\'s settings still limit B28 to EARFCN %1$s, so it never searches the upper half. Build and install the module again, then restart the phone: the new one takes the limit out.</string>
+    <string name="subband_limited_elsewhere">The modem\'s settings limit B28 to EARFCN %1$s, so it never searches the upper half. The limit does not come from the NV backups, and this app cannot lift it.</string>
     <string name="option_subband">Add the B28 / n28 sub-bands</string>
     <string name="option_subband_note">Find combos again after switching this. The files written then carry the split.</string>
     <string name="subband_remove_first">The override in place carries the sub-bands. Write it without them, or the original contents, before removing the calibration, or the modem crashes.</string>

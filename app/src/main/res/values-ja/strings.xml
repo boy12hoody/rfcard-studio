@@ -158,6 +158,8 @@
     <string name="subband_pending">キャリブレーションモジュールはインストール済みです。端末を再起動するとモデムが読み込みます。</string>
     <string name="subband_removing">キャリブレーションモジュールは次回の再起動時に削除されます。</string>
     <string name="subband_active">パス%1$sのキャリブレーションが有効です（分割の取得元：%2$s）。</string>
+    <string name="subband_limited">モデムの設定がまだB28をEARFCN %1$sに制限しているため、上半分は検索されません。モジュールを作り直してインストールし、端末を再起動してください。新しいモジュールはこの制限を外します。</string>
+    <string name="subband_limited_elsewhere">モデムの設定がB28をEARFCN %1$sに制限しているため、上半分は検索されません。この制限はNVバックアップによるものではなく、このアプリでは外せません。</string>
     <string name="option_subband">B28／n28 サブバンドを追加</string>
     <string name="option_subband_note">切り替えたら組み合わせを探し直してください。その後に書き込むファイルにこの分割が入ります。</string>
     <string name="subband_remove_first">現在の上書きファイルにはサブバンドが入っています。キャリブレーションを削除する前に、サブバンドなしの版か純正の内容を書き込んでください。そうしないとモデムがクラッシュします。</string>

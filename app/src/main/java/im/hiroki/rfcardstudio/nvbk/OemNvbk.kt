@@ -107,6 +107,46 @@ object OemNvbk {
         return data
     }
 
+    /** An EFS file or item a path record (kind 0x02) restores; its content starts at [at] in the record. */
+    class FileData(val path: String, val at: Int, val data: ByteArray)
+
+    /** `<u32 total><tag><u16 1><u16 n><path, NUL included: n><u16 2><u16 1 + size><u8 attribute><content>`; null for anything else. */
+    fun fileData(record: Record): FileData? {
+        val raw = record.raw
+        if (record.kind != 0x02 || raw.size < 12 || u16le(raw, 8) != 1) return null
+        val n = u16le(raw, 10)
+        val at = 12 + n + 5
+        if (n < 2 || at > raw.size || raw[12 + n - 1] != 0.toByte()) return null
+        if (u16le(raw, 12 + n) != 2 || 12 + n + 4 + u16le(raw, 14 + n) != raw.size) return null
+        return FileData(String(raw, 12, n - 1, Charsets.ISO_8859_1), at, raw.copyOfRange(at, raw.size))
+    }
+
+    /**
+     * [image] with the content of path records in sub-files of [rfids] replaced: [change] gives the new content for a
+     * path and its content, of the same length, or null to leave it. Everything else stays where and as it is.
+     */
+    fun patchFiles(image: ByteArray, rfids: Set<Int>, change: (String, ByteArray) -> ByteArray?): ByteArray {
+        val after = image.copyOf()
+        val changed = mutableSetOf<Pair<Int, Int>>()
+        for (sf in subFiles(image)) {
+            if (sf.rfid !in rfids) continue
+            val sectors = sf.raw.copyOf()
+            for (rec in sf.records) {
+                val file = fileData(rec) ?: continue
+                val new = change(file.path, file.data) ?: continue
+                if (new.size != file.data.size) throw IllegalArgumentException("${file.path}: ${new.size} bytes for ${file.data.size}")
+                System.arraycopy(new, 0, sectors, rec.offset + file.at, new.size)
+                changed += sf.index to rec.offset
+            }
+            System.arraycopy(sectors, 0, after, sf.begin, sectors.size)
+            System.arraycopy(sha256(sectors), 0, after, sf.desc + 8, 32)
+        }
+        for ((old, new) in subFiles(image).zip(subFiles(after))) for ((a, b) in old.records.zip(new.records)) {
+            if ((old.index to a.offset) !in changed && !a.raw.contentEquals(b.raw)) throw IllegalStateException("sub-file ${old.index}: unselected record changed")
+        }
+        return after
+    }
+
     /** The RFNV calibration files (VTNV) the image restores in sub-files of [rfid] (all when null): item -> bytes. */
     fun rfnvItems(image: ByteArray, rfid: Int?): Map<Int, ByteArray> {
         val out = LinkedHashMap<Int, ByteArray>()

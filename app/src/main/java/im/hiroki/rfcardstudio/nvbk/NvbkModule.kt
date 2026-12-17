@@ -14,7 +14,7 @@ import java.util.zip.ZipOutputStream
  * (Baseband-guard), and a module can simply be taken away. At KernelSU's post-mount stage, after every module's
  * post-fs-data and before `rmt_storage` starts, its script attaches each image to a loop device and points the
  * by-name link `rmt_storage` opens at it, but only when what the link shows reads exactly as the image it was built
- * from. The modem then restores the twins' calibration itself at every start. Removing the module and restarting the
+ * from. The modem then restores the twins' calibration itself at every start, and no limit on B28 ([BandRange]). Removing the module and restarting the
  * phone gives the stock bytes back.
  */
 object NvbkModule {
@@ -49,6 +49,8 @@ object NvbkModule {
             .associate { it.substringBefore(':').toInt() to it.substringAfter(':').toInt() }
         val donor: String? get() = conf["DONOR"]?.takeIf { it.isNotEmpty() }
         val rfid: Int? get() = conf["STATIC_RFID"]?.toIntOrNull()
+        /** The module was built by a version that looks for a limit on B28 in the backups, and takes it out. */
+        val looksForLimit: Boolean get() = "B28_LIMIT" in conf
         /** Item -> SHA-256 of the calibration file the modem should restore. */
         val files: Map<Int, String> get() = conf["RFNV"].orEmpty().split(',').filter { ':' in it }
             .associate { it.substringBefore(':').toInt() to it.substringAfter(':') }
@@ -150,6 +152,7 @@ object NvbkModule {
             appendLine("STATIC_SHA=${plan.static?.let(::sha).orEmpty()}")
             appendLine("STATIC_BASE_SHA=${static?.let(::sha).orEmpty()}")
             appendLine("STATIC_RFID=${plan.rfid ?: ""}")
+            appendLine("B28_LIMIT=${plan.lifted?.let { "${it.first}-${it.last}" }.orEmpty()}")
             appendLine("DONOR=$donor")
             appendLine("TWINS=${twins.entries.joinToString(",") { "${it.key}:${it.value}" }}")
             appendLine("RFNV=${plan.files.entries.joinToString(",") { "${it.key}:${sha(it.value)}" }}")

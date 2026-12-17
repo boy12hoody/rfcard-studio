@@ -25,6 +25,7 @@ import java.io.File
  *   rfnv-twin/000NNNNN    rfnv_twin_cal.py's outputs
  *   dynamic.img, static.img                   oplusdycnvbk, and the static image the modem reads (RF id 3 here)
  *   expected/cmn-0543.dat, res-0543.dat, dynamic.img, static.img
+ *   expected/static-b28.img                  static.img with --lift-band 28 too: what the app builds
  *   parity.tsv            res_subband.py's results for every pair of cards of some firmwares (see [everyPairMatchesResSubband])
  */
 class SubbandCalTest {
@@ -217,6 +218,23 @@ class SubbandCalTest {
         }
     }
 
+    /** fix-signal-oneplus13's static image limits B28 to sub-band A in RF 2 and 3; only the phone's variant is changed. */
+    @Test
+    fun liftsTheB28Limit() {
+        val static = file("static.img")
+        val limit = BandRange.Entry(28, 9210, 9510)
+        assertEquals(listOf(limit), BandRange.limits(static, setOf(3, 0xFF)))
+        assertNull(BandRange.lift(static, setOf(1, 0xFF)))
+        assertNull(BandRange.lift(file("dynamic.img"), setOf(3, 0xFF)))
+        assertArrayEquals(file("expected/static-b28.img"), BandRange.lift(file("expected/static.img"), setOf(3, 0xFF)))
+        val lifted = BandRange.lift(static, setOf(3, 0xFF))!!
+        assertEquals(emptyList<BandRange.Entry>(), BandRange.limits(lifted, setOf(3, 0xFF)))
+        assertEquals(listOf(limit), BandRange.limits(lifted, setOf(2)))
+        // Nothing is left to lift, and the calibration is as it was.
+        assertNull(BandRange.lift(lifted, setOf(3, 0xFF)))
+        for ((item, data) in OemNvbk.rfnvItems(static, 3)) assertArrayEquals("$item", data, OemNvbk.rfnvItems(lifted, 3).getValue(item))
+    }
+
     private fun efs(folder: String): (Int) -> ByteArray? = { item -> File(root(), "$folder/%08d".format(item)).takeIf { it.exists() }?.readBytes() }
 
     private fun checkInputs(
@@ -242,7 +260,8 @@ class SubbandCalTest {
             assertEquals("0543", report.source!!.donor)
             assertEquals(3, report.plan!!.rfid)
             assertArrayEquals(file("expected/dynamic.img"), report.plan.dynamic)
-            assertArrayEquals(file("expected/static.img"), report.plan.static)
+            assertArrayEquals(file("expected/static-b28.img"), report.plan.static)
+            assertEquals(BandRange.Entry(28, 9210, 9510), report.plan.lifted)
             assertEquals(setOf(29618, 29620, 29622, 29623, 30006, 30007, 30008, 30010, 30011, 30016), report.plan.files.keys)
         }
     }

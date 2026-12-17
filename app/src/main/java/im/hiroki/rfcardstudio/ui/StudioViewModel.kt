@@ -11,6 +11,7 @@ import im.hiroki.rfcardstudio.modem.PartitionBackups
 import im.hiroki.rfcardstudio.modem.PhoneHardware
 import im.hiroki.rfcardstudio.modem.StudioError
 import im.hiroki.rfcardstudio.modem.RootShell
+import im.hiroki.rfcardstudio.nvbk.BandRange
 import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.nvbk.OemNvbk
 import im.hiroki.rfcardstudio.nvbk.SubbandCheck
@@ -60,6 +61,8 @@ class Subband(
     val verified: Boolean = true,
     /** The hardware model ([PhoneHardware.model]). */
     val hardware: String? = null,
+    /** What the modem's settings limit B28 to ([BandRange]); it searches nothing above. Null when they do not. */
+    val limit: BandRange.Entry? = null,
 ) {
     val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
 }
@@ -325,10 +328,11 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         NvbkModule.unsupported()?.let { return Subband(it, null, null, null, false, verified, hardware) }
         val source = subbandSource(card, cards)
             ?: return Subband("no other card of this phone splits B28 and n28 in a way card $card can take", null, null, null, false, verified, hardware)
-        val module = if (PhoneHardware.actsUntried()) null else ModemHelper.open(app).use { helper ->
-            NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } }
+        val (module, limit) = if (PhoneHardware.actsUntried()) null to null else ModemHelper.open(app).use { helper ->
+            NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } } to
+                BandRange.limit(helper.read(BandRange.PATH))
         }
-        return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source), verified, hardware)
+        return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source), verified, hardware, limit)
     }
 
     /**
@@ -552,6 +556,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
                 SubbandCheck.Inputs(
                     about, phone.card, cards.mapValues { files.getValue(it.value) }, ksud = RootShell.run("[ -x /data/adb/ksud ]").code == 0,
                     dynamic = dynamic, static = static, efs = { item -> helper.read(NvbkModule.rfnvPath(item)) },
+                    bandRange = helper.read(BandRange.PATH),
                 ),
             )
         }

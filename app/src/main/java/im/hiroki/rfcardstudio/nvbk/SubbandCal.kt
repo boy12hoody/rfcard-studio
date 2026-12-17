@@ -18,9 +18,9 @@ object SubbandCal {
     class Refused(message: String) : IllegalArgumentException(message)
 
     class Plan(
-        /** The patched dynamic image; null when none of its files changes. */
+        /** The patched dynamic image; null when nothing in it changes. */
         val dynamic: ByteArray?,
-        /** The patched static image; null when none of its files changes. */
+        /** The patched static image; null when nothing in it changes. */
         val static: ByteArray?,
         /** The static RF id the phone uses. */
         val rfid: Int?,
@@ -28,10 +28,12 @@ object SubbandCal {
         val files: Map<Int, ByteArray>,
         /** Which items come from the dynamic backup. */
         val dynamicItems: Set<Int>,
+        /** The limit on B28 ([BandRange]) the backups held, taken out of the images here; null when they hold none. */
+        val lifted: BandRange.Entry? = null,
     )
 
     /** The RF id of sub-files every variant shares. */
-    private const val COMMON = 0xFF
+    const val COMMON = 0xFF
 
     /** The static backup's RF variants that hold calibration of their own, which the dynamic one does not. */
     fun staticVariants(static: ByteArray, dynamic: ByteArray): List<Int> {
@@ -98,7 +100,8 @@ object SubbandCal {
 
     /**
      * Builds the twins' calibration ([twins]: base path -> twin path) from the backups and patches them. [static] may
-     * be null when the phone has none; [rfid] is its variant ([staticRfid]).
+     * be null when the phone has none; [rfid] is its variant ([staticRfid]). A limit on B28 in what the backups restore
+     * goes too: with 28: 9210-9510 the modem never searches sub-band 1, the half the twins are for.
      */
     fun plan(dynamic: ByteArray, static: ByteArray?, rfid: Int?, twins: Map<Int, Int>): Plan {
         val dynamicItems = OemNvbk.rfnvItems(dynamic, null)
@@ -114,12 +117,16 @@ object SubbandCal {
         fun changes(items: Map<Int, ByteArray>) = built.filterKeys { it in items }.mapValues { items.getValue(it.key) to it.value }
         val dynamicChanges = changes(dynamicItems)
         val staticChanges = staticParts.mapValues { changes(it.value) }.filterValues { it.isNotEmpty() }
+        val dynamicCal = if (dynamicChanges.isEmpty()) null else OemNvbk.patch(dynamic, dynamicChanges)
+        val staticCal = if (staticChanges.isEmpty()) null else staticChanges.entries.fold(static!!) { image, (id, part) -> OemNvbk.patch(image, part, id) }
+        val rfids = setOfNotNull(rfid, COMMON)
         return Plan(
-            dynamic = if (dynamicChanges.isEmpty()) null else OemNvbk.patch(dynamic, dynamicChanges),
-            static = if (staticChanges.isEmpty()) null else staticChanges.entries.fold(static!!) { image, (id, part) -> OemNvbk.patch(image, part, id) },
+            dynamic = BandRange.lift(dynamicCal ?: dynamic, rfids) ?: dynamicCal,
+            static = (staticCal ?: static)?.let { BandRange.lift(it, rfids) } ?: staticCal,
             rfid = rfid,
             files = built,
             dynamicItems = dynamicChanges.keys,
+            lifted = listOfNotNull(dynamic, static).firstNotNullOfOrNull { BandRange.limits(it, rfids).firstOrNull() },
         )
     }
 }

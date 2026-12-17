@@ -120,6 +120,12 @@ private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone
         }
         NvbkModule.State.ACTIVE -> {
             Quiet(stringResource(R.string.subband_active, paths, subband.donor.orEmpty()))
+            subband.limit?.let { limit ->
+                // A module from before the app knew of the limit: building it again takes the limit out of the backups.
+                val old = subband.module?.looksForLimit == false
+                Quiet(stringResource(if (old) R.string.subband_limited else R.string.subband_limited_elsewhere, "${limit.first}–${limit.last}"))
+                if (old) Outlined(R.string.subband_install_again, idle, model::prepareSubbands)
+            }
             SwitchRow(R.string.option_subband, R.string.option_subband_note, options.subBands, idle) { model.change(options.copy(subBands = it)) }
             if (subband.inPlace) Quiet(stringResource(R.string.subband_remove_first))
             Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)

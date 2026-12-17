@@ -195,7 +195,7 @@ static void hex_of(const unsigned char *b, int n, char *into) { for (int i = 0; 
 int main(void) {
     static char hex[150000];
     assert(qrtr_find());
-    SAYS("ok 2 qrtr", "hello");
+    SAYS("ok 3 qrtr", "hello");
 
     /* Reading: whole files, with either framing; a missing one is "none". */
     for (prefix = 0; prefix < 2; prefix++) {
@@ -257,6 +257,15 @@ int main(void) {
     SAYS("err 13 not an RF card file", "write /nv/item_files/rfnv/00029620 0 00");
     SAYS("err 13 not an RF card file", "delete /nv/item_files/rfnv/00029620");
     assert(!writes && find("/nv/item_files/rfnv/00029620"));
+    /* So are the LTE band limits, that one item only. */
+    make("/nv/item_files/modem/lte/ML1/update_band_range", 40);
+    SAYS("ok 40", "stat /nv/item_files/modem/lte/ML1/update_band_range");
+    SAYS("err 13 read", "read /nv/item_files/modem/lte/ML1/update_band_range_Subscription01");
+    SAYS("err 13 read", "read /nv/item_files/modem/lte/ML1/x");
+    writes = 0;
+    SAYS("err 13 not an RF card file", "write /nv/item_files/modem/lte/ML1/update_band_range 0 00");
+    SAYS("err 13 not an RF card file", "delete /nv/item_files/modem/lte/ML1/update_band_range");
+    assert(!writes && find("/nv/item_files/modem/lte/ML1/update_band_range"));
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 0g");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 000");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0");

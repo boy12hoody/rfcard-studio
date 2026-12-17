@@ -14,7 +14,8 @@
  *   mode low | online   -> ok
  * A failure answers "err <errno or 0> <what failed>".
  *
- * Only files under /rfc/ and the RF calibration files /nv/item_files/rfnv/000NNNNN can be read, and only an RF card's
+ * Only files under /rfc/, the RF calibration files /nv/item_files/rfnv/000NNNNN and the LTE band limits
+ * (/nv/item_files/modem/lte/ML1/update_band_range) can be read, and only an RF card's
  * pair (/rfc/NNNN_0_res.dat, /rfc/NNNN_0_cmn.dat) can be written or deleted: the modem's NV items, IMEI and calibration
  * cannot be changed whatever the app asks. The calibration is read to tell which variant of the NV backup the modem
  * restored (the sub-band twins' calibration comes from the backups, never from writes here).
@@ -40,7 +41,7 @@
 #define __system_property_get(name, value) ((value)[0] = 0)
 #endif
 
-#define HELPER_VERSION "2"
+#define HELPER_VERSION "3"
 #define FILE_MAX (1024 * 1024)
 #define LINE_MAX_BYTES (2 * FILE_MAX + 256)
 
@@ -82,7 +83,7 @@ static int rfnv_file(const char *path) {
 }
 
 static int readable(const char *path) {
-    if (rfnv_file(path)) return 1;
+    if (rfnv_file(path) || !strcmp(path, "/nv/item_files/modem/lte/ML1/update_band_range")) return 1;
     return !strncmp(path, "/rfc/", 5) && strlen(path) < EFS_PATH && !strstr(path, "..") && !strstr(path, "//");
 }
 
