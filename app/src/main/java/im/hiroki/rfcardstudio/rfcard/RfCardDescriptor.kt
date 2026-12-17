@@ -9,7 +9,7 @@ package im.hiroki.rfcardstudio.rfcard
  * | Bytes | Meaning |
  * |---|---|
  * | 0–1 | band × 4, + 2 when the component carries UL |
- * | 2 | RX layers / 2 in the high nibble (0x12 = 2RX, 0x22 = 4RX), technology in the low nibble (2 LTE, 7 NR) |
+ * | 2 | technology in bits 0–2 (2 LTE, 7 NR), RX layers in bits 3–7: 0x12 = LTE 2RX, 0x22 = LTE 4RX, 0x0f = NR 1RX (n1 next to n75 on myron's 1315 and 1316) |
  * | 3 | (DL carriers << 3) \| n |
  * | 4 | 0x10 set on contiguous NR carriers (their resources are lists in 5.65 / 5.66) |
  * | 6–7, 8–9 | UL and DL bandwidth, 100 kHz |
@@ -52,10 +52,10 @@ object RfDescriptor {
     fun hasUl(d: ByteArray): Boolean = code(d) % 4 == 2
 
     /** 2 = LTE, 7 = NR. */
-    fun tech(d: ByteArray): Int = if (isKi(d)) b(d, 8) shr 5 else b(d, 2) and 0x0F
+    fun tech(d: ByteArray): Int = if (isKi(d)) b(d, 8) shr 5 else b(d, 2) and 7
 
-    /** RX layers: 2 or 4. */
-    fun rxLayers(d: ByteArray): Int = if (isKi(d)) b(d, 2) and 0x0F else 2 * (b(d, 2) shr 4)
+    /** RX layers: 2 or 4, on few components 1. */
+    fun rxLayers(d: ByteArray): Int = if (isKi(d)) b(d, 2) and 0x0F else b(d, 2) shr 3
 
     /**
      * The MIMO byte the LTE route signature compares, in the 12-byte layout's terms (0x12 = 2RX, 0x22 = 4RX, technology

@@ -299,7 +299,8 @@ object RfCardGenerator {
 
     /**
      * [generate] from several [donors] (card id → MBN), the first one first: the later ones only add what is missing.
-     * [fiveGOnly] (card id → MBN) add EN-DC and NR-CA combos only, after every donor (see the class).
+     * [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) add EN-DC and NR-CA combos only, after every donor (see
+     * the class).
      */
     fun generate(
         baseMbn: ByteArray,
@@ -330,7 +331,7 @@ object RfCardGenerator {
             val shared = BaseTables(baseTables, baseRows, baseResources, baseLna)
             val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
             targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
-            fiveGRaws = fiveGOnly.map { (card, mbn) -> card to readCard(mbn).raw }
+            fiveGRaws = fiveGOnly.map { (card, bytes) -> card to if (RfCardMbn.isMbn(bytes)) readCard(bytes).raw else bytes }
             donorCards = donorRaws.map { (card, raw) ->
                 if (cache == null || card.isEmpty()) Donor(card, raw, ulCa, targets, shared, wanted == null)
                 else cache.donors.getOrPut(card to wanted) { Donor(card, raw, ulCa, targets, shared, wanted == null) } as Donor

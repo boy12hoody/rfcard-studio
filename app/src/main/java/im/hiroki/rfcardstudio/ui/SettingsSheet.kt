@@ -220,22 +220,24 @@ private fun LookFor(options: Options, idle: Boolean, onChange: (Options) -> Unit
 }
 
 /**
- * EN-DC and NR-CA from cards of another phone's firmware ([Options.moreCards]): where to put them, which were found,
- * and the switch.
+ * EN-DC and NR-CA from another phone's cards ([Options.moreCards]): those that come with the app, the switch, and the
+ * folder for more.
  */
 @Composable
 private fun MoreCardsPart(more: MoreCards, options: Options, idle: Boolean, onChange: (Options) -> Unit) = Part(R.string.more_cards_title) {
     Quiet(stringResource(R.string.more_cards_note))
+    if (more.builtIn > 0) Quiet(stringResource(R.string.more_cards_built_in, more.builtInName, more.builtIn))
+    SwitchRow(R.string.option_more_cards, R.string.option_more_cards_note, options.moreCards, idle && (more.builtIn > 0 || more.cards.isNotEmpty())) {
+        onChange(options.copy(moreCards = it))
+    }
+    if (options.moreCards && !options.endc && !options.nrca) Quiet(stringResource(R.string.more_cards_needs_5g))
+    Quiet(stringResource(R.string.more_cards_folder))
     SelectionContainer { Text(more.dir, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
     Quiet(
         if (more.cards.isEmpty()) stringResource(R.string.more_cards_none)
         else stringResource(R.string.more_cards_found, more.cards.size, more.cards.joinToString()),
     )
     if (more.ignored.isNotEmpty()) Quiet(stringResource(R.string.more_cards_ignored, more.ignored.joinToString()))
-    SwitchRow(R.string.option_more_cards, R.string.option_more_cards_note, options.moreCards, idle && more.cards.isNotEmpty()) {
-        onChange(options.copy(moreCards = it))
-    }
-    if (options.moreCards && !options.endc && !options.nrca) Quiet(stringResource(R.string.more_cards_needs_5g))
 }
 
 @Composable

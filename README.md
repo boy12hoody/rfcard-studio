@@ -32,9 +32,10 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 | OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1097 LTE CA, 76 → 589 EN-DC, 113 → 1060 NR-CA (1.3.0) |
 | OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
 | OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 427 LTE CA, 82 → 545 EN-DC, 133 → 587 NR-CA (1.3.0). Which card the China model loads is not known yet |
+| POCO F8 Ultra / Redmi K90 Pro Max (myron) | SM8850 | Supported from 1.4.1, with the phone's own cards: no files to add. Up to 1.4.0 the app did not find them (they are in a partition of their own) and could not add EN-DC to 1315 and 1316. Checked offline, all 34 cards (33 in the China firmware). Card 1315: 1378 → 2240 LTE CA, 1771 → 2000 EN-DC, 817 → 1411 NR-CA; card 1322: 374 → 641, 155 → 405, 348 → 700. Which card a phone loads is not known yet. No B28 / n28 sub-band option: all its cards split those bands already |
 
 Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500, and PYB110
-with modem MPSS.KI.1.0-02874.5; the OnePlus 13's from CPH2653), each card in turn as the phone's own and every other card as a source, alone and
+with modem MPSS.KI.1.0-02874.5; the OnePlus 13's from CPH2653; myron's from xiaomi.eu OS3.0.310.0), each card in turn as the phone's own and every other card as a source, alone and
 merged. Every build passes the app's checks, and the app's files are byte for byte those of the Python tools. Nothing
 was written to a phone, so whether the modem there takes the files is not known yet. The China cards end up with fewer
 combos than the same phone's international cards ship with (0542: 783 against 1,445 on 0550), so the modem has
@@ -51,11 +52,18 @@ You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or l
 
 To go back: settings (top right) → **Remove the override**.
 
-**Cards from another phone.** Put `rf_config_NNNN_0_0.mbn` files from another phone's firmware in
-`Android/data/im.hiroki.rfcardstudio/files/more-cards/` and turn on the switch in settings. They add EN-DC and NR-CA
-combos only, after the phone's own cards, to the **All** build; LTE CA still comes from the phone's own cards. Their
-routes are translated to the phone's paths and checked like any card's, but they were laid out for other hardware, and
-whether a newer chip's cards (SM8850 on an SM8750 phone, say) encode bandwidths and antennas the same way is not known.
+**Combos from another phone.** The EN-DC and NR-CA combos of the POCO F8 Ultra / Redmi K90 Pro Max's 34 cards come with
+the app (from 1.4.1): turn on the switch in settings, there are no files to add. They go in after the phone's own cards,
+in the **All** build; LTE CA still comes from the phone's own cards. The app carries a list of those combos and the
+routes they need (`app/src/main/assets/myron-5g.txt`), taken from the RF cards of xiaomi.eu OS3.0.310.0 with
+[`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py), not the card
+files; builds are byte for byte those made from the files. They are not offered on that phone itself, which uses its own
+cards, nor on the OnePlus 16, whose route descriptors have another layout.
+
+To add cards from any other phone, put its firmware's `rf_config_NNNN_0_0.mbn` files in
+`Android/data/im.hiroki.rfcardstudio/files/more-cards/`. Either way the routes are translated to the phone's paths and
+checked like any card's, but they were laid out for other hardware. Two uplink carriers in one NR band (n78C uplink, say) from an SM8850 card are
+not confirmed to be encoded the same way on an SM8750 phone.
 
 The app is in English, 繁體中文, 简体中文 and 日本語, and has no permissions: it never goes online.
 

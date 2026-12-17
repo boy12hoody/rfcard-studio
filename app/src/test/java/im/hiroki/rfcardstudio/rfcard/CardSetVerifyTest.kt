@@ -129,7 +129,9 @@ class CardSetVerifyTest {
         val missing = bases.filter { it !in cards }
         assertTrue("no card file for base(s) $missing", missing.isEmpty())
         val moreRoot = System.getenv("RFCARD_VERIFY_MORE").orEmpty().trim()
-        val more = if (moreRoot.isEmpty()) emptyList() else File(moreRoot).walkTopDown()
+        val more = if (moreRoot.isEmpty()) emptyList() else if (File(moreRoot).isFile) {
+            FiveGPack.parse(File(moreRoot).readText()).cards().filterKeys { it !in cards }.toList()
+        } else File(moreRoot).walkTopDown()
             .filter { it.isFile }
             .mapNotNull { f -> RfCardPhone.cardOf(f.name)?.takeIf { it !in cards }?.let { it to f } }
             .toList().sortedBy { it.first }.distinctBy { it.first }

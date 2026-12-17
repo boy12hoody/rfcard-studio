@@ -12,8 +12,9 @@ that repo's `docs/findings.md` has the details.
 
 The modem picks an RF card (the board's RF layout: `0542` on a OnePlus 13) from the RF front-end devices it finds at
 boot; `/rfc/rffe_scan/rffe_scan.dat` names it in its header. The cards ship as `rf_config_XXXX_0_0.mbn` in the modem
-partition (`/vendor/firmware_mnt/image/modem_pr/mcfg/configs/mcfg_ddr/rf/` on the OnePlus 13; elsewhere the app
-searches `/vendor/firmware_mnt`). Each MBN is ELF32 with an MCFG segment holding two Large-EFS items:
+partition (`/vendor/firmware_mnt/image/modem_pr/mcfg/configs/mcfg_ddr/rf/` on the OnePlus 13). The POCO F8 Ultra / Redmi K90 Pro
+Max has the same folder in a partition of its own, `modemfirmware`, mounted on `/vendor/modem_firmware`. Where neither has
+it, the app searches both mounts. Each MBN is ELF32 with an MCFG segment holding two Large-EFS items:
 
 - `/rfc/XXXX_0_res.dat`: the LTE CA combos (RRC table), the route tables and the route descriptors;
 - `/rfc/XXXX_0_cmn.dat`: common data, among it the RFFE device list.

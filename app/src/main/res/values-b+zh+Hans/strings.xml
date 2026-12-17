@@ -173,7 +173,9 @@
     <string name="subband_check_saved">报告已保存到 %1$s</string>
     <string name="subband_check_copy">复制报告</string>
     <string name="more_cards_title">其他手机的卡片</string>
-    <string name="more_cards_note">把其他手机固件里的 rf_config_NNNN_0_0.mbn 放进这个文件夹。这些卡片只加 EN-DC 和 NR-CA 组合，排在这台手机自己的卡片后面，只用于“全部合并”；LTE CA 仍然只取自这台手机的卡片。它们的路径会换成这台手机的路径，检查方式和其他卡片相同，但原本是为别的硬件设计的。</string>
+    <string name="more_cards_note">其他手机的卡片只加 EN-DC 和 NR-CA 组合，排在这台手机自己的卡片后面，只用于“全部合并”；LTE CA 仍然只取自这台手机的卡片。它们的路径会换成这台手机的路径，检查方式和其他卡片相同，但原本是为别的硬件设计的。</string>
+    <string name="more_cards_built_in">App 内置：%1$s，%2$d 张。</string>
+    <string name="more_cards_folder">要加别的手机，把固件里的 rf_config_NNNN_0_0.mbn 放进这个文件夹：</string>
     <string name="more_cards_none">文件夹里没有卡片。</string>
     <string name="more_cards_found">%1$d 张：%2$s</string>
     <string name="more_cards_ignored">未使用（不是 RF card 文件，或这台手机已有同编号的卡片）：%1$s</string>

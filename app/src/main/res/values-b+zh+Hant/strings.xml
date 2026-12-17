@@ -173,7 +173,9 @@
     <string name="subband_check_saved">報告存在 %1$s</string>
     <string name="subband_check_copy">複製報告</string>
     <string name="more_cards_title">其他手機的卡片</string>
-    <string name="more_cards_note">把其他手機韌體裡的 rf_config_NNNN_0_0.mbn 放進這個資料夾。這些卡片只加 EN-DC 和 NR-CA 組合，排在這支手機自己的卡片後面，只用在「全部合併」；LTE CA 仍然只取自這支手機的卡片。它們的路徑會換成這支手機的路徑，檢查方式和其他卡片相同，但原本是為別的硬體設計的。</string>
+    <string name="more_cards_note">其他手機的卡片只加 EN-DC 和 NR-CA 組合，排在這支手機自己的卡片後面，只用在「全部合併」；LTE CA 仍然只取自這支手機的卡片。它們的路徑會換成這支手機的路徑，檢查方式和其他卡片相同，但原本是為別的硬體設計的。</string>
+    <string name="more_cards_built_in">App 內建：%1$s，%2$d 張。</string>
+    <string name="more_cards_folder">要加別的手機，把韌體裡的 rf_config_NNNN_0_0.mbn 放進這個資料夾：</string>
     <string name="more_cards_none">資料夾裡沒有卡片。</string>
     <string name="more_cards_found">%1$d 張：%2$s</string>
     <string name="more_cards_ignored">沒有使用（不是 RF card 檔案，或這支手機已有同編號的卡片）：%1$s</string>

@@ -7,7 +7,8 @@ import java.util.Base64
 /**
  * The phone's RF card MBNs, read as root. On the OnePlus 13 (SM8750) the 43 cards are
  * `rf_config_XXXX_0_0.mbn` under [CARD_DIR] in the mounted modem partition (qcom-rfcard-efs-override
- * docs/findings.md §1); other phones may keep them elsewhere, so a miss there searches /vendor/firmware_mnt.
+ * docs/findings.md §1). Xiaomi's SM8850 phones have the same folder in a partition of its own, mounted elsewhere
+ * ([FIRMWARE_ROOTS]). Other phones may keep them in another folder, so a miss there searches both mounts.
  *
  * SM8975 (OnePlus 16) names them with a version, `rf_config_0601_0_0_0170.mbn`, and ships some cards in two
  * (0650, 0651 and 0660 as _0170 and _0173 in PYB110_16.0). Both go to the same `/rfc/0650_0_res.dat`. In that
@@ -16,11 +17,24 @@ import java.util.Base64
  */
 object RfCardPhone {
 
-    /** Where the OnePlus 13 keeps its RF cards (findings.md §1: `modem_pr/mcfg/configs/mcfg_ddr/rf/` in modem.img). */
-    const val CARD_DIR = "/vendor/firmware_mnt/image/modem_pr/mcfg/configs/mcfg_ddr/rf"
+    /** The RF cards' folder in the partition with the modem's files (findings.md §1), below one of [FIRMWARE_ROOTS]. */
+    const val CARD_DIR = "image/modem_pr/mcfg/configs/mcfg_ddr/rf"
 
-    /** The mounted modem partition, searched when [CARD_DIR] has no card. */
-    const val FIRMWARE_ROOT = "/vendor/firmware_mnt"
+    /**
+     * Where the partition with the modem's files is mounted. On myron (POCO F8 Ultra / Redmi K90 Pro Max, SM8850)
+     * /vendor/firmware_mnt is `modem`, which has no RF card, and the cards are in `modemfirmware` on
+     * /vendor/modem_firmware (its vendor fstab.qcom, OS3.0.1.0.WPMTWXM).
+     */
+    val FIRMWARE_ROOTS = listOf("/vendor/firmware_mnt", "/vendor/modem_firmware")
+
+    /**
+     * Lists [names] in [dir] of every mount, or, when none has any there, what find's [test] gives below the mounts.
+     * One path a line.
+     */
+    fun listScript(dir: String, names: String, test: String): String {
+        val found = "found=\$(ls ${FIRMWARE_ROOTS.joinToString(" ") { "$it/$dir/$names" }} 2>/dev/null)"
+        return "$found; if [ -n \"\$found\" ]; then echo \"\$found\"; else find ${FIRMWARE_ROOTS.joinToString(" ")} $test 2>/dev/null; fi"
+    }
 
     /**
      * `rf_config_XXXX_0_0.mbn` → "XXXX" (res_twca_routes.py base_card_id: `name[10:14]`), and on SM8975
@@ -107,8 +121,7 @@ object RfCardPhone {
 
     /** The phone's RF card MBNs: card id → path, the version in use where a card has several. Blocking; root. */
     fun list(): Map<String, String> {
-        val script = "ls $CARD_DIR/rf_config_*_0_0*.mbn 2>/dev/null || find $FIRMWARE_ROOT -name 'rf_config_*_0_0*.mbn' 2>/dev/null"
-        val result = RootShell.run(script, 30_000)
+        val result = RootShell.run(listScript(CARD_DIR, "rf_config_*_0_0*.mbn", "-name 'rf_config_*_0_0*.mbn'"), 30_000)
         val cards = parseListing(result.out)
         if (cards.isEmpty()) throw StudioError(StudioError.Kind.NO_CARD_FILES)
         val several = cards.values.filter { it.size > 1 }.flatten()
@@ -117,10 +130,10 @@ object RfCardPhone {
     }
 
     /**
-     * Where SM8650 (OnePlus 12) keeps its RF cards: ELF objects `<hwid>_<x>_<y>.mbn` ([RfCardLegacy]) that the modem
+     * Where SM8650 (OnePlus 12) keeps its RF cards, below /vendor/firmware_mnt: ELF objects `<hwid>_<x>_<y>.mbn` ([RfCardLegacy]) that the modem
      * fetches over TFTP as `/readonly/firmware/image/modem_pr/so/%lu_%lx_%lx.mbn`.
      */
-    const val LEGACY_DIR = "/vendor/firmware_mnt/image/modem_pr/so"
+    const val LEGACY_DIR = "image/modem_pr/so"
 
     /** Legacy card id ("511_0_0") → path from a listing, one path a line; only files in a folder named so. */
     fun parseLegacyListing(text: String): Map<String, String> {
@@ -136,8 +149,7 @@ object RfCardPhone {
 
     /** The phone's legacy RF cards (SM8650): card id → path; empty when it has none. Blocking; root. */
     fun listLegacy(): Map<String, String> {
-        val script = "ls $LEGACY_DIR/*.mbn 2>/dev/null || find $FIRMWARE_ROOT -path '*/modem_pr/so/*.mbn' 2>/dev/null"
-        return parseLegacyListing(RootShell.run(script, 30_000).out)
+        return parseLegacyListing(RootShell.run(listScript(LEGACY_DIR, "*.mbn", "-path '*/modem_pr/so/*.mbn'"), 30_000).out)
     }
 
     /** Reads the MBNs at [paths] (from [list] or [listLegacy]): path → bytes. Blocking; root. */

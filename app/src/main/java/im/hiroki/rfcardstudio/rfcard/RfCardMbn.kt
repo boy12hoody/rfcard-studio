@@ -28,6 +28,9 @@ object RfCardMbn {
     private const val DAT_TAG: Byte = 0x07
 
     private val ELF_MAGIC = byteArrayOf(0x7F, 0x45, 0x4C, 0x46)
+
+    /** Whether [bytes] are a card file rather than a RES. */
+    fun isMbn(bytes: ByteArray): Boolean = bytes.size >= 4 && bytes.copyOf(4).contentEquals(ELF_MAGIC)
     private val MCFG_MAGIC = byteArrayOf(0x4D, 0x43, 0x46, 0x47) // "MCFG", res_roundtrip.py parse_segment
 
     /** One parsed MCFG item (res_roundtrip.py parse_segment's item dicts). */

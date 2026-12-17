@@ -2,7 +2,7 @@
 # Checks the generator on every RF card of a firmware (CardSetVerifyTest), then rebuilds a sample with the Python
 # tools to compare (tools/verify/python_parity.py). Nothing is written to a phone.
 #
-#   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR] [--more DIR]
+#   tools/verify-cards.sh SOURCE [--region R] [--bases 0305,0350] [--parity N|all|none] [--tools DIR] [--more DIR|PACK]
 #
 # SOURCE is one of:
 #   a folder that holds rf_config_XXXX_0_0.mbn (searched below it, so an unpacked modem.img works too), or, for
@@ -18,7 +18,8 @@
 # of N bases spread by card size with res_twca_routes.py (default 4; "all" for every base, "none" to skip); --tools
 # names qcom-rfcard-efs-override/tools (default ~/GitHub/qcom-rfcard-efs-override/tools).
 # --more DIR adds, for each base, the merged build with DIR's cards (another firmware's) as EN-DC / NR-CA only cards, as
-# the app's "Cards from another phone" switch builds it; Python parity rebuilds those too.
+# the app's "Cards from another phone" switch builds it; Python parity rebuilds those too. It may also be a file of
+# five_g_pack.py, such as the app's own app/src/main/assets/myron-5g.txt.
 # The report goes to app/build/cardset-verify/NAME/ (summary.txt, report.tsv).
 set -euo pipefail
 
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
     --bases) bases="$2"; shift 2 ;;
     --parity) parity="$2"; shift 2 ;;
     --tools) tools="$2"; shift 2 ;;
-    --more) more="$(cd "$2" && pwd)"; shift 2 ;;
+    --more) more="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done

@@ -198,6 +198,35 @@ class RfCardDonorTest {
         assertEquals(listOf("/vendor/firmware_mnt/a/rf_config_0542_0_0.mbn"), cards["0542"])
     }
 
+    /** Runs the app's listing with sh against a copy of the mounts below [root]. */
+    private fun listed(root: java.io.File, vararg files: String): List<String> {
+        for (file in files) java.io.File(root, file).apply { parentFile!!.mkdirs(); writeText("x") }
+        val script = RfCardPhone.listScript(RfCardPhone.CARD_DIR, "rf_config_*_0_0*.mbn", "-name 'rf_config_*_0_0*.mbn'")
+        val process = ProcessBuilder("sh", "-c", script.replace("/vendor/", "$root/vendor/")).start()
+        val out = process.inputStream.bufferedReader().readText()
+        process.waitFor()
+        return RfCardPhone.parseListing(out).values.flatten().map { it.removePrefix("$root/") }
+    }
+
+    @Test
+    fun theCardsAreFoundOnEitherMount() {
+        val dir = RfCardPhone.CARD_DIR
+        val roots = List(4) { java.nio.file.Files.createTempDirectory("mounts").toFile() }
+        try {
+            // OnePlus: one modem partition. myron: /vendor/firmware_mnt has no card, /vendor/modem_firmware has them.
+            val onePlus = "vendor/firmware_mnt/$dir/rf_config_0542_0_0.mbn"
+            assertEquals(listOf(onePlus), listed(roots[0], onePlus))
+            val myron = "vendor/modem_firmware/$dir/rf_config_1315_0_0.mbn"
+            assertEquals(listOf(myron), listed(roots[1], "vendor/firmware_mnt/image/widevine.mbn", myron))
+            // Another folder: searched for. No card at all: an empty list.
+            val elsewhere = "vendor/modem_firmware/other/rf_config_1316_0_0.mbn"
+            assertEquals(listOf(elsewhere), listed(roots[2], elsewhere))
+            assertEquals(emptyList<String>(), listed(roots[3], "vendor/firmware_mnt/image/widevine.mbn"))
+        } finally {
+            roots.forEach { it.deleteRecursively() }
+        }
+    }
+
     @Test
     fun aListingKeepsEveryVersionOfACard() {
         val listing = """

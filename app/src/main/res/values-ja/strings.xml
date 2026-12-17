@@ -173,7 +173,9 @@
     <string name="subband_check_saved">レポートの保存先：%1$s</string>
     <string name="subband_check_copy">レポートをコピー</string>
     <string name="more_cards_title">ほかの端末のカード</string>
-    <string name="more_cards_note">ほかの端末のファームウェアにある rf_config_NNNN_0_0.mbn をこのフォルダに置いてください。これらのカードはEN-DCとNR-CAの組み合わせだけを、この端末のカードの後に、「すべて」のビルドでのみ追加します。LTE CAは引き続きこの端末のカードだけから取ります。経路はこの端末の経路に置き換え、ほかのカードと同じように検査しますが、もとは別のハードウェア向けのものです。</string>
+    <string name="more_cards_note">ほかの端末のカードは、EN-DCとNR-CAの組み合わせだけを、この端末のカードの後に、「すべて」のビルドでのみ追加します。LTE CAは引き続きこの端末のカードだけから取ります。経路はこの端末の経路に置き換え、ほかのカードと同じように検査しますが、もとは別のハードウェア向けのものです。</string>
+    <string name="more_cards_built_in">アプリに内蔵：%1$s、%2$d枚。</string>
+    <string name="more_cards_folder">ほかの端末を追加するには、ファームウェアの rf_config_NNNN_0_0.mbn をこのフォルダに置いてください：</string>
     <string name="more_cards_none">フォルダにカードがありません。</string>
     <string name="more_cards_found">%1$d枚：%2$s</string>
     <string name="more_cards_ignored">使わないもの（RFカードのファイルではない、または同じ番号のカードがこの端末にある）：%1$s</string>

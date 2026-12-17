@@ -44,7 +44,7 @@ def python_build(tools, rf, base, donors, work, more=(), more_dir=None):
     cmd = [sys.executable, str(Path(tools) / "res_twca_routes.py"), path(base), *map(path, donors),
            "--output-dir", str(out), "--targets", *TARGETS, *FLAGS]
     if more:
-        cmd += ["--endc-nrca-donor", *(card_file(more_dir, c) for c in more)]
+        cmd += ["--endc-nrca-donor", *([more_dir] if os.path.isfile(more_dir) else (card_file(more_dir, c) for c in more))]
     r = subprocess.run(cmd, capture_output=True, text=True)
     summary = out / "summary.json"
     if r.returncode or not summary.is_file():

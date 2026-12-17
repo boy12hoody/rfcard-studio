@@ -66,7 +66,7 @@ object RfCardDonor {
     /**
      * Builds [base] with each candidate (card id → MBN bytes, the base's own card left out) and ranks the accepted
      * ones as the class says. [scan] is `/rfc/rffe_scan/rffe_scan.dat`, or null when it could not be read
-     * ([scanError] then says why). [fiveGOnly] (card id → MBN) only add EN-DC and NR-CA combos to the merged build.
+     * ([scanError] then says why). [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) only add EN-DC and NR-CA combos to the merged build.
      */
     fun choose(
         baseCard: String,

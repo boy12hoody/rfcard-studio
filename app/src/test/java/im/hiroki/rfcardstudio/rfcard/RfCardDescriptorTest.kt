@@ -47,6 +47,12 @@ class RfCardDescriptorTest {
         assertEquals(400, RfDescriptor.dlBandwidth(b41))
         assertEquals(3, RfDescriptor.dlClass(b41))
         assertArrayEquals(hex("a40002090000900140 03".replace(" ", "")), RfDescriptor.atTwoLayers(b41))
+        // n1 at 1RX with UL, next to n75 (myron's card 1315): bits 0-2 are the technology, bits 3-7 the layers.
+        val n1 = hex("06000f090100900190010101")
+        assertEquals(1, RfDescriptor.band(n1))
+        assertEquals(RfCardEndc.NR_TECH, RfDescriptor.tech(n1))
+        assertEquals(1, RfDescriptor.rxLayers(n1))
+        assertFalse(RfDescriptor.contiguousNr(n1))
         // n78 class D on three contiguous carriers (5.65), and n78 on one.
         assertTrue(RfDescriptor.contiguousNr(hex("3a019402e803b80be104")))
         assertEquals(RfCardEndc.NR_TECH, RfDescriptor.tech(hex("3a011401e803e803e101")))
