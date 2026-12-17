@@ -37,11 +37,13 @@ object PhoneHardware {
     fun subbandVerified(model: String) = model in SUBBAND_VERIFIED
 
     /**
-     * Whether this phone may have the calibration module. A debug build treats the phone as untried while
-     * `debug.rfcard.subband_check` is 1 (setprop), so the read-only check can be tried on the tried phone.
+     * Whether the sub-bands were tried on this phone's hardware. Elsewhere the compatibility check comes before the
+     * calibration module.
      */
-    fun subbandVerifiedHere(): Boolean =
-        !(BuildConfig.DEBUG && property("debug.rfcard.subband_check") == "1") && subbandVerified(model())
+    fun subbandVerifiedHere(): Boolean = !actsUntried() && subbandVerified(model())
+
+    /** A debug build takes the phone for an untried one, without the module, while `debug.rfcard.subband_check` is 1 (setprop). */
+    fun actsUntried() = BuildConfig.DEBUG && property("debug.rfcard.subband_check") == "1"
 
     fun property(name: String): String? = runCatching {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as String

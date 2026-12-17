@@ -87,10 +87,12 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
 @Composable
 private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone?, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(R.string.subband_title) {
     Quiet(stringResource(R.string.subband_note))
-    if (!subband.verified) {
+    // On hardware nobody tried, the check comes first, and the module only after it found nothing in the way.
+    if (!subband.verified && (subband.module?.state ?: NvbkModule.State.NONE) == NvbkModule.State.NONE) {
         Quiet(stringResource(R.string.subband_unverified, subband.hardware.orEmpty()))
         Outlined(R.string.subband_check, idle, model::checkSubbands)
         if (check != null) CheckResult(check)
+        if (check?.report?.verdict == SubbandCheck.Verdict.READY) Outlined(R.string.subband_install, idle, model::prepareSubbands)
         return@Part
     }
     val unsupported = subband.unsupported
@@ -130,7 +132,7 @@ private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone
     }
 }
 
-/** The read-only check's verdict, what stops it, where the report is, and a button to copy it. */
+/** The check's verdict, what stops it, where the report is, and a button to copy it. */
 @Composable
 private fun CheckResult(check: SubbandCheckDone) {
     val clipboard = LocalClipboardManager.current
@@ -138,7 +140,7 @@ private fun CheckResult(check: SubbandCheckDone) {
     Quiet(
         stringResource(
             when (report.verdict) {
-                SubbandCheck.Verdict.LOOKS_POSSIBLE -> R.string.subband_check_possible
+                SubbandCheck.Verdict.READY -> R.string.subband_check_possible
                 SubbandCheck.Verdict.NOT_NEEDED -> R.string.subband_check_not_needed
                 SubbandCheck.Verdict.BLOCKED -> R.string.subband_check_blocked
             },
@@ -148,7 +150,7 @@ private fun CheckResult(check: SubbandCheckDone) {
         SelectionContainer { Text(report.blockers.joinToString("\n") { "• $it" }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
     }
     Quiet(stringResource(R.string.subband_check_saved, check.path))
-    Outlined(R.string.subband_check_copy, true) { clipboard.setText(AnnotatedString(report.text)) }
+    Outlined(R.string.subband_check_copy, true) { clipboard.setText(AnnotatedString(check.json)) }
 }
 
 @Composable

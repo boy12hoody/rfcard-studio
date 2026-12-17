@@ -167,9 +167,9 @@
     <string name="subband_failed">The calibration module is installed, but the modem did not load the calibration it built. Do not add the sub-bands.</string>
     <string name="subband_failed_in_place">The override in place carries the sub-bands without their calibration. If there is no signal, write the original contents now.</string>
     <string name="subband_install_again">Build and install again</string>
-    <string name="subband_unverified">The sub-band calibration has only been tried on the China OnePlus 13 hardware (PJZ110). On this phone (%1$s) the module is not installed. The read-only check reads the partitions and calibration files, tries the build in memory, writes nothing, and saves a report.</string>
-    <string name="subband_check">Read-only check</string>
-    <string name="subband_check_possible">Every step went through, the build in memory included. That does not show the modem will take it: send the report back before anything is installed.</string>
+    <string name="subband_unverified">Nobody has added the sub-bands on this hardware (%1$s) yet. The compatibility check works out from the phone\'s own files whether they can be added, writes nothing, and saves a JSON report. The report has formats, item numbers and path numbers only, no calibration values.</string>
+    <string name="subband_check">Check compatibility</string>
+    <string name="subband_check_possible">Every condition is met, and the calibration built and read back correctly in memory. The modem has not loaded it yet: after installing and restarting, this app checks that it did before it offers the sub-bands.</string>
     <string name="subband_check_not_needed">This phone\'s card splits B28 and n28 itself; there is nothing to add.</string>
     <string name="subband_check_blocked">It stops here:</string>
     <string name="subband_check_saved">Report saved to %1$s</string>

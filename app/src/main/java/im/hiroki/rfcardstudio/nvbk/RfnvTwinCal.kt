@@ -24,6 +24,12 @@ object RfnvTwinCal {
     private val MAGIC = "VTNV".toByteArray(Charsets.ISO_8859_1)
     private const val SIG_PATH = 0x18
     private const val SUB_BAND = 0x16
+    private const val TECHNOLOGY = 0x14
+    private const val BAND = 0x15
+    /** Technologies and B28 / n28 as the tree numbers them (the cmn counts from other bases). */
+    const val TREE_LTE = 10
+    const val TREE_NR = 18
+    const val TREE_BAND_28 = 28
     private const val DATA_ROOT = 2
     private const val LEAF = 0x140
 
@@ -85,6 +91,29 @@ object RfnvTwinCal {
         if (u16le(data, 6) != nodes.size and 0xFFFF) throw IllegalArgumentException("header count does not match the nodes")
         if (!serialize(nodes).contentEquals(raw)) throw IllegalArgumentException("node layout does not round-trip")
         return nodes
+    }
+
+    /** sig_path -> the (technology, band) pairs it has calibration for: those above a leaf that names data. */
+    fun pathBands(nodes: List<Node>): Map<Int, Set<Pair<Int, Int>>> {
+        val byId = nodes.associateBy { it.id }
+        val out = LinkedHashMap<Int, MutableSet<Pair<Int, Int>>>()
+        for (leaf in nodes) {
+            if (leaf.attrs.none { it.first == LEAF }) continue
+            var path: Long? = null
+            var tech: Long? = null
+            var band: Long? = null
+            var node: Node? = leaf
+            while (node != null) {
+                when (node.type) {
+                    SIG_PATH -> path = node.value
+                    TECHNOLOGY -> tech = tech ?: node.value
+                    BAND -> band = band ?: node.value
+                }
+                node = byId[node.parent]?.takeIf { it.id < node!!.id }
+            }
+            if (path != null && tech != null && band != null) out.getOrPut(path.toInt()) { linkedSetOf() } += tech.toInt() to band.toInt()
+        }
+        return out
     }
 
     /** rfnv_twin_cal.py write_file: `VTNV` 01 00 <u16 count> and the nodes at zlib level 9. */

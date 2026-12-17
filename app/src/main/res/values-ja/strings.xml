@@ -165,9 +165,9 @@
     <string name="subband_failed">キャリブレーションモジュールはインストールされていますが、モデムが作成したキャリブレーションを読み込んでいません。サブバンドは追加しないでください。</string>
     <string name="subband_failed_in_place">現在の上書きファイルには、キャリブレーションのないサブバンドが入っています。圏外の場合は、すぐに純正の内容を書き込んでください。</string>
     <string name="subband_install_again">作り直してインストール</string>
-    <string name="subband_unverified">サブバンドのキャリブレーションは、OnePlus 13 中国版ハードウェア（PJZ110）でしか試していません。この端末（%1$s）にはモジュールをインストールしません。読み取り専用チェックは、パーティションとキャリブレーションファイルを読み取り、メモリ上で一度作成を試し、何も書き込まずにレポートを保存します。</string>
-    <string name="subband_check">読み取り専用チェック</string>
-    <string name="subband_check_possible">メモリ上での作成も含め、すべての段階を通過しました。ただし、モデムが受け入れるとは限りません。何かをインストールする前に、レポートを送り返してください。</string>
+    <string name="subband_unverified">このハードウェア（%1$s）でサブバンドを追加した例はまだありません。互換性チェックは、端末自身のファイルから追加できるかどうかを判断し、何も書き込まずにJSONレポートを保存します。レポートに含まれるのは形式、項目番号、パス番号だけで、キャリブレーションの値は含まれません。</string>
+    <string name="subband_check">互換性をチェック</string>
+    <string name="subband_check_possible">すべての条件を満たし、キャリブレーションもメモリ上で作成して正しく読み戻せました。モデムはまだこれを読み込んでいません。インストールして再起動した後、モデムが読み込んだことをこのアプリが確認してから、サブバンドを追加できるようになります。</string>
     <string name="subband_check_not_needed">この端末のカードは、もともとB28とn28を2つに分けています。追加するものはありません。</string>
     <string name="subband_check_blocked">ここで止まります：</string>
     <string name="subband_check_saved">レポートの保存先：%1$s</string>

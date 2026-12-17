@@ -39,6 +39,8 @@ object OemNvbk {
         /** All of its sectors. */
         val raw: ByteArray,
     ) {
+        /** Bytes its records take of the sectors it has. */
+        val used get() = records.sumOf { it.total }
         val begin get() = start * SECTOR
         val end get() = (start + sectors) * SECTOR
     }
@@ -164,7 +166,7 @@ object OemNvbk {
                 rebuilt.write(replacement)
             }
             val body = rebuilt.toByteArray()
-            if (body.size > sf.raw.size) throw IllegalArgumentException("sub-file ${sf.index}: replacements exceed its sector allocation")
+            if (body.size > sf.raw.size) throw IllegalArgumentException("sub-file ${sf.index}: no room, ${body.size} bytes in ${sf.raw.size}")
             val sectors = body.copyOf(sf.raw.size)
             System.arraycopy(sectors, 0, after, sf.begin, sectors.size)
             System.arraycopy(sha256(sectors), 0, after, sf.desc + 8, 32)

@@ -54,9 +54,6 @@ object NvbkModule {
             .associate { it.substringBefore(':').toInt() to it.substringAfter(':') }
     }
 
-    /** The two images as the link shows them now, with the device each was read from. */
-    class Bases(val dynamic: ByteArray, val dynamicDevice: String, val static: ByteArray?, val staticDevice: String?)
-
     class Refused(message: String) : IllegalStateException(message)
 
     private fun sh(command: String, timeoutMs: Long = 30_000): String {
@@ -91,22 +88,9 @@ object NvbkModule {
         return file.readBytes().also { file.delete() }
     }
 
-    /** Reads what the modem restores from now (the module's own images left out). */
-    fun bases(context: Context): Bases {
-        val dynamicDevice = baseDevice("$BY_NAME/oplusdycnvbk")
-        val dynamic = readDevice(context, dynamicDevice, "nvbk-dynamic.img")
-        if (!OemNvbk.isImage(dynamic)) throw Refused("$dynamicDevice is not an OEMNVBK image")
-        val staticLink = "$BY_NAME/oplusstanvbk${slot()}"
-        if (!exists(staticLink)) return Bases(dynamic, dynamicDevice, null, null)
-        val staticDevice = baseDevice(staticLink)
-        val static = readDevice(context, staticDevice, "nvbk-static.img")
-        if (!OemNvbk.isImage(static)) throw Refused("$staticDevice is not an OEMNVBK image")
-        return Bases(dynamic, dynamicDevice, static, staticDevice)
-    }
-
     /**
-     * Both backups as the links show them, for [SubbandCheck]: read only, each null when its link is not there, and
-     * read whatever they hold (the check says what is wrong with them).
+     * Both backups, dynamic and static, as the modem restores from them now (this module's own images left out): read
+     * only, each null when its link is not there, and read whatever they hold ([SubbandCheck] says what is wrong).
      */
     fun images(context: Context): Pair<SubbandCheck.Image?, SubbandCheck.Image?> {
         fun read(link: String, name: String): SubbandCheck.Image? {
@@ -158,13 +142,13 @@ object NvbkModule {
     }
 
     /** The module zip: the scripts from the app's assets, the images and images.conf. */
-    fun zip(context: Context, bases: Bases, plan: SubbandCal.Plan, donor: String, twins: Map<Int, Int>): ByteArray {
+    fun zip(context: Context, dynamic: ByteArray, static: ByteArray?, plan: SubbandCal.Plan, donor: String, twins: Map<Int, Int>): ByteArray {
         fun sha(data: ByteArray) = OemNvbk.hex(OemNvbk.sha256(data))
         val conf = buildString {
             appendLine("DYN_SHA=${plan.dynamic?.let(::sha).orEmpty()}")
-            appendLine("DYN_BASE_SHA=${sha(bases.dynamic)}")
+            appendLine("DYN_BASE_SHA=${sha(dynamic)}")
             appendLine("STATIC_SHA=${plan.static?.let(::sha).orEmpty()}")
-            appendLine("STATIC_BASE_SHA=${bases.static?.let(::sha).orEmpty()}")
+            appendLine("STATIC_BASE_SHA=${static?.let(::sha).orEmpty()}")
             appendLine("STATIC_RFID=${plan.rfid ?: ""}")
             appendLine("DONOR=$donor")
             appendLine("TWINS=${twins.entries.joinToString(",") { "${it.key}:${it.value}" }}")

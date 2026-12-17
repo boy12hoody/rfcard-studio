@@ -165,9 +165,9 @@
     <string name="subband_failed">校准模块已安装，但基带没有加载它生成的校准。请不要加入子频段。</string>
     <string name="subband_failed_in_place">当前的覆盖文件带有子频段，却没有对应的校准。如果没有信号，请立即写入原厂内容。</string>
     <string name="subband_install_again">重新生成并安装</string>
-    <string name="subband_unverified">子频段校准只在一加 13 国行硬件（PJZ110）上试过，这台手机（%1$s）不会安装模块。只读检查会读取分区和校准文件，在内存里试做一次，不写入任何内容，结果保存为报告。</string>
-    <string name="subband_check">只读检查</string>
-    <string name="subband_check_possible">每一步都通过了，包括在内存里试做。这不代表基带一定会接受：安装任何东西之前，请先把报告发回来。</string>
+    <string name="subband_unverified">还没有人在这种硬件（%1$s）上加过子频段。兼容性检查会用手机自己的文件判断能不能加，不写入任何内容，结果保存为 JSON 报告。报告只有格式、项目编号和路径编号，不含校准数值。</string>
+    <string name="subband_check">检查兼容性</string>
+    <string name="subband_check_possible">条件全部满足，校准也已在内存中生成并核对无误。基带还没有加载过这份校准：安装并重启后，本应用会先确认基带已经加载，才开放加入子频段。</string>
     <string name="subband_check_not_needed">这台手机的卡本来就把 B28 和 n28 切成两半，不需要再加。</string>
     <string name="subband_check_blocked">卡在这里：</string>
     <string name="subband_check_saved">报告已保存到 %1$s</string>

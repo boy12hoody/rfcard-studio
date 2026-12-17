@@ -166,38 +166,79 @@ class SubbandCalTest {
         }
     }
 
-    private fun checkInputs(card: String, cards: List<String>) = SubbandCheck.Inputs(
-        device = listOf("model" to "test"),
+    private fun efs(folder: String): (Int) -> ByteArray? = { item -> File(root(), "$folder/%08d".format(item)).takeIf { it.exists() }?.readBytes() }
+
+    private fun checkInputs(
+        card: String, cards: List<String>, dynamic: ByteArray = file("dynamic.img"), static: ByteArray? = file("static.img"), efs: (Int) -> ByteArray? = efs("rfnv-stock"),
+    ) = SubbandCheck.Inputs(
+        phone = mapOf("model" to "test"),
         card = card,
         cards = cards.associateWith { file("rf_config_${it}_0_0.mbn") },
         ksud = true,
-        lsm = "capability,selinux,baseband_guard",
-        links = "",
-        dynamic = SubbandCheck.Image("dyn", file("dynamic.img"), null),
-        static = SubbandCheck.Image("sta", file("static.img"), null),
-        efs = { item -> File(root(), "rfnv-stock/%08d".format(item)).takeIf { it.exists() }?.readBytes() },
+        dynamic = SubbandCheck.Image("dyn", dynamic, null),
+        static = static?.let { SubbandCheck.Image("sta", it, null) },
+        efs = efs,
     )
 
-    /** The read-only check on the phone the route was tried on: every step goes through, with the variant and twins it used. */
+    /** With nothing about the phone given but its files, the check builds what ran on it, before and after the module. */
     @Test
-    fun checkPassesOnTheTriedPhone() {
-        val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0850")))
-        assertEquals(report.text, SubbandCheck.Verdict.LOOKS_POSSIBLE, report.verdict)
-        assertTrue(report.text, "static variant in use: 3 " in report.text)
-        assertTrue(report.text, "0850: takes; twins 73->218, 74->219, 77->220, 79->221" in report.text)
-        assertTrue(report.text, "files with twin calibration:" in report.text)
+    fun checkBuildsWhatRanOnThePhone() {
+        val stock = efs("rfnv-stock")
+        val twinned = efs("rfnv-twin") // the ten changed files only
+        for (state in listOf(stock, { item -> twinned(item) ?: stock(item) })) {
+            val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0543", "0850"), efs = state))
+            assertEquals("${report.blockers}", SubbandCheck.Verdict.READY, report.verdict)
+            assertEquals("0850", report.source!!.donor)
+            assertEquals(3, report.plan!!.rfid)
+            assertArrayEquals(file("expected/dynamic.img"), report.plan.dynamic)
+            assertArrayEquals(file("expected/static.img"), report.plan.static)
+            assertEquals(setOf(29618, 29620, 29622, 29623, 30006, 30007, 30008, 30010, 30011, 30016), report.plan.files.keys)
+        }
+    }
+
+    /** The calibration follows the paths, not the donor: 0543, which has 0542's front end, gives the same two images. */
+    @Test
+    fun theDonorDoesNotChangeTheCalibration() {
+        val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0543")))
+        assertEquals("${report.blockers}", SubbandCheck.Verdict.READY, report.verdict)
+        assertTrue(report.source!!.sameFrontEnd)
+        assertArrayEquals(file("expected/dynamic.img"), report.plan!!.dynamic)
+        assertArrayEquals(file("expected/static.img"), report.plan.static)
     }
 
     @Test
     fun checkSaysWhatStopsIt() {
-        val alone = SubbandCheck.inspect(checkInputs("0542", listOf("0542")))
-        assertEquals(SubbandCheck.Verdict.BLOCKED, alone.verdict)
-        assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), alone.blockers)
-        val noBackup = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0850")).let {
-            SubbandCheck.Inputs(it.device, it.card, it.cards, false, null, "", null, null, it.efs)
-        })
-        assertEquals(listOf("no KernelSU (/data/adb/ksud)", "no readable OEMNVBK dynamic backup (oplusdycnvbk)"), noBackup.blockers)
+        fun blockers(inputs: SubbandCheck.Inputs) = SubbandCheck.inspect(inputs).also { assertEquals(SubbandCheck.Verdict.BLOCKED, it.verdict); assertNull(it.plan) }.blockers
+        val cards = listOf("0542", "0850")
+        assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), blockers(checkInputs("0542", listOf("0542"))))
+        assertEquals(
+            listOf("no KernelSU (/data/adb/ksud)", "dynamic NV backup (oplusdycnvbk): no partition"),
+            blockers(checkInputs("0542", cards).let { SubbandCheck.Inputs(it.phone, it.card, it.cards, false, null, null, it.efs) }),
+        )
+        // EFS holds something the backups do not: the modem does not restore from them, or not from this variant.
+        val stock = efs("rfnv-stock")
+        val other = blockers(checkInputs("0542", cards, efs = { item -> if (item == 29620) stock(29618) else stock(item) }))
+        assertEquals(listOf("EFS does not hold the dynamic backup's [29620]: the modem may not restore from it"), other)
+        assertTrue(blockers(checkInputs("0542", cards, efs = { item -> if (item == 29619) null else stock(item) })).single().startsWith("the calibration in EFS is not that of one"))
+        // Without the static backup no file calibrates path 79 for what static alone holds, but every path is still covered.
+        assertEquals(SubbandCheck.Verdict.READY, SubbandCheck.inspect(checkInputs("0542", cards, static = null)).verdict)
         // A card that splits B28 and n28 itself needs nothing.
-        assertEquals(SubbandCheck.Verdict.NOT_NEEDED, SubbandCheck.inspect(checkInputs("0850", listOf("0542", "0850"))).verdict)
+        assertEquals(SubbandCheck.Verdict.NOT_NEEDED, SubbandCheck.inspect(checkInputs("0850", cards)).verdict)
+    }
+
+    /** The report is for sending: it must not carry calibration, images, or a hash that tells one phone's from another's. */
+    @Test
+    fun reportHoldsNoCalibration() {
+        val leaves = mutableListOf<Any?>()
+        fun walk(value: Any?) {
+            when (value) {
+                is Map<*, *> -> value.values.forEach(::walk)
+                is Collection<*> -> value.forEach(::walk)
+                else -> leaves += value
+            }
+        }
+        walk(SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0543", "0850"))).data)
+        assertTrue(leaves.all { it == null || it is String || it is Int || it is Boolean })
+        assertTrue(leaves.filterIsInstance<String>().none { Regex("[0-9a-f]{32,}").containsMatchIn(it) })
     }
 }

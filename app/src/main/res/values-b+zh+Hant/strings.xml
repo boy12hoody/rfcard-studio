@@ -165,9 +165,9 @@
     <string name="subband_failed">校正模組已安裝，但數據機沒有載入它產生的校正。請不要加入子頻段。</string>
     <string name="subband_failed_in_place">目前的覆寫檔帶有子頻段，卻沒有對應的校正。如果沒有訊號，請馬上寫入原廠內容。</string>
     <string name="subband_install_again">重新產生並安裝</string>
-    <string name="subband_unverified">子頻段校正只在一加 13 中國版硬體（PJZ110）上試過，這支手機（%1$s）不會安裝模組。只讀檢查會讀取分割區和校正檔，在記憶體裡試做一次，不寫入任何東西，結果存成報告。</string>
-    <string name="subband_check">只讀檢查</string>
-    <string name="subband_check_possible">每一步都過了，包括在記憶體裡試做。這不代表數據機一定會接受：安裝任何東西之前，請先把報告傳回來。</string>
+    <string name="subband_unverified">還沒有人在這種硬體（%1$s）上加過子頻段。相容性檢查會用手機自己的檔案判斷能不能加，不寫入任何東西，結果存成 JSON 報告。報告只有格式、項目編號和路徑編號，不含校正數值。</string>
+    <string name="subband_check">檢查相容性</string>
+    <string name="subband_check_possible">條件全部符合，校正也已在記憶體裡產生並核對無誤。數據機還沒載入過這份校正：安裝並重新開機後，這個 App 會先確認數據機已經載入，才開放加入子頻段。</string>
     <string name="subband_check_not_needed">這支手機的卡片本來就把 B28 和 n28 切成兩半，不需要再加。</string>
     <string name="subband_check_blocked">卡在這裡：</string>
     <string name="subband_check_saved">報告存在 %1$s</string>
