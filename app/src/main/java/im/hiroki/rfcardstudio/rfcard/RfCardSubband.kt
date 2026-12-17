@@ -25,12 +25,18 @@ object RfCardSubband {
     private val B28_EARFCN = setOf(9210L to 9659L, 27210L to 27659L)
     private val B28_KHZ = setOf(703000L to 748000L, 758000L to 803000L)
 
-    /** RES field 4 of a modem generation: the record size, and (path tables, per-band index lists) per technology. */
-    private class ResLayout(val record: Int, val tables: Map<Int, Pair<Int, Int>>)
+    /**
+     * RES field 4 of a modem generation: the record size, and per technology (path tables, per-band index lists) and the
+     * per-band record counts.
+     */
+    private class ResLayout(val record: Int, val tables: Map<Int, Pair<Int, Int>>, val counts: Map<Int, Int>)
+
+    /** In a band's count entry: the one list whose record indexes are TX ones; the others' are RX. */
+    private const val TX_LIST = 6
 
     private val RES_LAYOUTS = listOf(
-        ResLayout(104, mapOf(LTE to (30 to 21), NR to (33 to 24))), // SM8750 (OnePlus 13)
-        ResLayout(96, mapOf(LTE to (33 to 22), NR to (36 to 25))), // SM8850 (OnePlus 15, Ace 6T)
+        ResLayout(104, mapOf(LTE to (30 to 21), NR to (33 to 24)), mapOf(LTE to 4, NR to 7)), // SM8750 (OnePlus 13)
+        ResLayout(96, mapOf(LTE to (33 to 22), NR to (36 to 25)), mapOf(LTE to 5, NR to 8)), // SM8850 (OnePlus 15, Ace 6T)
     )
 
     /** What a build cannot do, said as res_subband.py says it. */
@@ -578,6 +584,75 @@ object RfCardSubband {
         return runs(rows.map { r -> (if (r[8] != NONE16) block[r[8]] else null) to (r[13] shr 8) })
     }
 
+    /** 4.4 / 4.7 (SM8850: 4.5 / 4.8) and its band items, in the path tables' order. */
+    private class Counts(val parent: Entry, val inner: List<Entry>) {
+        val items = inner.filter { it.number == 2 && it.wire == 2 }
+    }
+
+    private fun counts(f4: List<Entry>, tech: Int, layout: ResLayout): Counts {
+        val parent = only(f4, layout.counts.getValue(tech))
+        return Counts(parent, entries(parent.value))
+    }
+
+    /** res_subband.py check_counts: every band's counts are its table's, as on every stock card. */
+    private fun checkCounts(f4: List<Entry>, layout: ResLayout) {
+        for (tech in layout.tables.keys) {
+            val bt = bandTables(f4, tech, layout)
+            val items = counts(f4, tech, layout).items
+            if (items.map { bandKey(it.value) } != bt.order.entries.sortedBy { it.value }.map { it.key }) throw IllegalStateException("sub-band RES check: count entries do not follow the tables")
+            for ((item, table) in items.zip(bt.tables)) {
+                val records = tableRecords(table, layout.record)
+                val said = entries(item.value).filter { it.number == 3 }.map { (varints(entries(it.value))[1] ?: 0).toInt() }
+                if (said != listOf(records[1]?.size ?: 0, records[2]?.size ?: 0)) throw IllegalStateException("sub-band RES check: band ${bandKey(item.value)} record counts")
+            }
+        }
+    }
+
+    /**
+     * res_subband.py update_counts: a band's count entry after its table grew. On every stock card that splits n28 each
+     * list element also has fields 8 and 9, the same on all of them; they are taken from the donor.
+     */
+    private fun updateCounts(item: Entry, donorItem: Entry, sizes: List<Int>, rxNew: Map<Int, Int>, txNew: Map<Int, Int>) {
+        fun elements(entry: Entry) = entries(entry.value).filter { it.number == 4 }.flatMap { entries(it.value) }.filter { it.number == 2 && it.wire == 2 }
+        val marks = elements(donorItem).map { y -> hex(join(entries(y.value).filter { it.number == 8 || it.number == 9 })) to y }.distinctBy { it.first }
+        if (marks.size != 1 || elements(item).any { y -> entries(y.value).any { it.number >= 8 } }) throw Refused("the split band's count entry is not marked as on the stock cards")
+        val mark = entries(marks[0].second.value).filter { it.number == 8 || it.number == 9 }
+        val inner = entries(item.value)
+        val totals = inner.filter { it.number == 3 }
+        if (totals.size != sizes.size) throw Refused("the split band's count entry has ${totals.size} counts")
+        for ((e, size) in totals.zip(sizes)) {
+            val fields = entries(e.value)
+            only(fields, 1).set(size.toLong())
+            e.set(join(fields))
+        }
+        for ((k, e) in inner.filter { it.number == 4 }.withIndex()) {
+            val fields = entries(e.value)
+            if (fields.isEmpty()) continue
+            val map = if (k == TX_LIST) txNew else rxNew
+            for (y in fields) {
+                if (y.number != 2 || y.wire != 2) continue
+                val element = entries(y.value)
+                // Absent: record 0, which stays first.
+                for (x in element) if (x.number == 1) x.set((map[x.num.toInt()] ?: throw Refused("the split band's count entry names record ${x.num}")).toLong())
+                y.set(join(element + mark.map { it.copy() }))
+            }
+            e.set(join(fields))
+        }
+        item.set(join(inner))
+    }
+
+    /**
+     * res_subband.py donor_pair_ids: the base's pair id -> the donor's, where the donor gave its split band ids of its own
+     * (0543's n28 has 18-1b where 0542's shares c / d with the other low bands) and the base uses none of them on another
+     * band ([taken]); else empty.
+     */
+    private fun donorPairIds(rows: List<IntArray>, donorRows: List<IntArray>, donorTwins: Map<Int, Int>, taken: Set<Int>): Map<Int, Int> {
+        fun ids(list: List<IntArray>) = list.map { it[12] }.filter { it != NONE16 }.distinct().sorted()
+        val base = ids(rows)
+        val lower = ids(donorRows.filter { it[4] in donorTwins })
+        return if (base.size != lower.size || ids(donorRows).any { it in taken }) emptyMap() else base.zip(lower).toMap()
+    }
+
     private class Rule(val step: Int, val flags: Map<Int, Int>, val maps: Map<Int, Map<Int, Int>>)
 
     /** Per sub-table, the donor's A -> B rules: u16[12] step, u16[14] flag map, and value maps of the other columns. */
@@ -622,8 +697,11 @@ object RfCardSubband {
         val layout4 = resLayout(f4)
         if (resLayout(donorF4) !== layout4) throw Refused("the donor's RES field 4 has another layout")
         val size = layout4.record
-        val used12 = mutableSetOf<Int>()
-        for (e in f4) if (e.number in layout4.tables.getValue(LTE).first..layout4.tables.getValue(NR).first) for (rows in tableRecords(e, size).values) for (r in rows) used12 += r[12]
+        val ids12 = f4.filter { it.number in layout4.tables.getValue(LTE).first..layout4.tables.getValue(NR).first }
+            .map { e -> e to tableRecords(e, size).values.flatten().map { it[12] }.toSet() }
+        val used12 = ids12.flatMap { it.second }.toSet()
+        // Then the donor's record ids fit this card too.
+        val sameFrontEnd = cmn.report.all { it.sameChain }
         for ((tech, band) in cmn.split.keys.sortedWith(compareBy({ it.first }, { it.second }))) {
             if (tech !in layout4.tables) continue
             val bt = bandTables(f4, tech, layout4)
@@ -638,8 +716,11 @@ object RfCardSubband {
             val records = tableRecords(table, size)
             val rxRows = records.getValue(1)
             val byRun = twinsFollowRuns(donorRecords.getValue(1), donorTwins)
+            val taken = ids12.filter { it.first !== table }.flatMap { it.second }.toSet() - NONE16
+            val pairIds = if (sameFrontEnd) donorPairIds(rxRows, donorRecords.getValue(1), donorTwins, taken) else emptyMap()
             var rxNew: Map<Int, Int>? = null
             var rxTwin: Map<Int, Int>? = null
+            var txNew: Map<Int, Int>? = null
             val newTables = HashMap<Int, List<IntArray>>()
             for (sub in records.keys.sorted()) {
                 val rows = records.getValue(sub)
@@ -666,6 +747,7 @@ object RfCardSubband {
                 val out = mutableListOf<IntArray>()
                 for ((twin, row) in layout) {
                     val r = rows[row].copyOf()
+                    r[12] = pairIds[r[12]] ?: r[12]
                     for (col in intArrayOf(8, 9)) {
                         if (r[col] == NONE16) continue
                         r[col] = if (twin && r[col] in refTwin) refTwin.getValue(r[col]) else refNew[r[col]]
@@ -676,7 +758,7 @@ object RfCardSubband {
                         r[4] = baseTwins.getValue(r[4])
                         if (r[12] != NONE16) {
                             r[12] += rule.step
-                            if (r[12] in used12) throw Refused("band $band: pair id ${r[12]} is already used by the base")
+                            if (r[12] in (if (pairIds.isEmpty()) used12 else taken)) throw Refused("band $band: pair id ${r[12]} is already used by the base")
                         }
                         val path = r[14] and 0xFFF
                         val twinPath = baseTwins[path] ?: throw Refused("band $band: u16[14] names path $path, which has no twin")
@@ -699,6 +781,8 @@ object RfCardSubband {
                 if (sub == 1) {
                     rxNew = newIndex
                     rxTwin = twinIndex
+                } else {
+                    txNew = newIndex
                 }
             }
             val tbl = entries(table.value)
@@ -730,6 +814,9 @@ object RfCardSubband {
             }
             item.set(join(inner))
             bt.indexParent.set(join(parent))
+            val counts = counts(f4, tech, layout4)
+            updateCounts(counts.items[k], counts(donorF4, tech, layout4).items[dk], listOf(1, 2).map { newTables[it]?.size ?: 0 }, rxNew!!, txNew.orEmpty())
+            counts.parent.set(join(counts.inner))
         }
         f4Entry.set(join(f4))
         val out = join(top)
@@ -744,6 +831,7 @@ object RfCardSubband {
         if (strip(baseRaw) != strip(newRaw)) fail("RES outside field 4 changed")
         val f4 = entries(only(entries(newRaw), 4).value)
         val layout4 = resLayout(f4)
+        checkCounts(f4, layout4)
         for ((tech, tables) in layout4.tables) {
             for (e in f4) {
                 if (e.number != tables.first) continue

@@ -69,7 +69,8 @@ class SubbandCalTest {
         // On the card's own RES too (findings: n28 12 + 2 records -> 24 + 4, B28 left as it is).
         val stock = dats("0542").first { it.name.endsWith("_res.dat") }
         val own = RfCardSubband.res(raw(stock), donorRes, cmn)
-        assertEquals(raw(stock).size + 14 * 104, own.size)
+        // and 57 bytes in n28's count entry: fields 8 and 9 on its seven list elements, and larger numbers.
+        assertEquals(raw(stock).size + 14 * 104 + 57, own.size)
     }
 
     /** Every card of the phone's firmware (RFCARD_FIXTURES/mbn-all): 0542 takes the split of 0543, its own board with it. */
