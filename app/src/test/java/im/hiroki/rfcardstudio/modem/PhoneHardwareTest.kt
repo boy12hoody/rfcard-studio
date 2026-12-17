@@ -26,6 +26,14 @@ class PhoneHardwareTest {
     }
 
     @Test
+    fun upperHalfGoesThroughB20OnTheOnePlus13And15() {
+        assertTrue(PhoneHardware.upperB28ThroughB20("PJZ110"))
+        assertTrue(PhoneHardware.upperB28ThroughB20("PLK110"))
+        assertFalse(PhoneHardware.upperB28ThroughB20("PLR110"))
+        assertFalse(PhoneHardware.upperB28ThroughB20("CPH2653"))
+    }
+
+    @Test
     fun chinaHardwareTakesTheUpperHalfAsSecondary() {
         assertTrue(PhoneHardware.china(PhoneHardware.model("23821", "CPH2653")))
         assertTrue(PhoneHardware.china("PLK110"))

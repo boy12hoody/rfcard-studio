@@ -26,6 +26,7 @@ import java.io.File
  *   dynamic.img, static.img                   oplusdycnvbk, and the static image the modem reads (RF id 3 here)
  *   expected/cmn-0543.dat, res-0543.dat, dynamic.img, static.img
  *   expected/static-b28.img                  static.img with --lift-band 28 too: what the app builds
+ *   no28b.tsv             res_subband.py --keep-28a [--b20-port] for the China cards (see [boardsWithoutA28bPart])
  *   parity.tsv            res_subband.py's results for every pair of cards of some firmwares (see [everyPairMatchesResSubband])
  */
 class SubbandCalTest {
@@ -135,6 +136,34 @@ class SubbandCalTest {
             }
         }
         assertTrue("$built", built > 100)
+    }
+
+    /**
+     * The China cards as the app writes them: Far EasTone's 9435 (5 MHz) on 28A, as without the split, and Taiwan Mobile's
+     * 9560 (20 MHz) on 28B, through B20's port on the OnePlus 13 and 15. The same files as res_subband.py's.
+     */
+    @Test
+    fun boardsWithoutA28bPart() {
+        val rows = File(root(), "no28b.tsv").readLines().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }
+        assertEquals(listOf("0301", "0302", "0303", "0304", "0305", "0350", "0355", "0540", "0542"), rows.map { it[1] }.sorted())
+        for ((folder, base, donor, b20, sha) in rows) {
+            val cards = File(folder).listFiles()!!.mapNotNull { f ->
+                Regex("rf_config_(\\d{4})_0_0\\.mbn").matchEntire(f.name)?.let { it.groupValues[1] to f.readBytes() }
+            }.toMap()
+            val stock = RfCardSubband.pickDonor(base, cards)!!
+            assertEquals(base, donor, stock.donor)
+            val source = stock.without28bPart(b20 == "1")
+            assertEquals("$base cmn", sha, OemNvbk.hex(OemNvbk.sha256(source.cmn.efs)))
+            assertEquals(stock.cmn.twins, RfCardSubband.twinsOf(source.cmn.raw))
+            for (uplink in listOf(0, 18000)) {
+                fun half(cmn: RfCardSubband.Cmn, earfcn: Int, width: Int) = RfCardSubband.halfOf(cmn.raw, earfcn + uplink, width)
+                assertEquals(1, half(stock.cmn, 9435, 2))
+                // The lowest index too: what the modem may go by before it knows the bandwidth.
+                for ((earfcn, width, expected) in listOf(Triple(9310, 5, 0), Triple(9435, 2, 0), Triple(9560, 5, 1), Triple(9435, 0, 0), Triple(9560, 0, 1))) {
+                    assertEquals("$base $earfcn [$width] +$uplink", expected, half(source.cmn, earfcn, width))
+                }
+            }
+        }
     }
 
     @Test

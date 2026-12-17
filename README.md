@@ -53,8 +53,9 @@ You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or l
 To go back: settings (top right) → **Remove the override**.
 
 **B28's upper half (28B) on China models.** On the China OnePlus 13 it receives but cannot transmit, so the app offers it as a
-secondary carrier only, and tells the modem not to settle on the operator's channels there. The lower half (28A) is not
-touched. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
+secondary carrier only, and tells the modem not to settle on the operator's channels there. From 1.4.4 the main antenna
+receives 28B too, through band 20's port (measured on the China OnePlus 13; the China OnePlus 15 gets the same, untested), and
+channels that fit in the lower half (28A) stay there. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
 
 **Built-in 5G combos.** Turn on **Built-in 5G combos** in settings and tap **Find combos**. The **All** build uses
 the phone’s own cards first, then adds EN-DC and NR-CA combos from the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max.

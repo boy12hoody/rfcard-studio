@@ -30,6 +30,10 @@ object RfCardSubband {
     private val B28_EARFCN = setOf(9210L to 9659L, 27210L to 27659L)
     private val B28_KHZ = setOf(703000L to 748000L, 758000L to 803000L)
 
+    /** The narrowest carrier of each 2.4 field 5 value, kHz: these give the stock switch points. */
+    private val BANDWIDTH_KHZ = intArrayOf(3000, 3000, 5000, 10000, 15000, 20000, 20000)
+    private val B20 = LTE to 19
+
     /**
      * RES field 4 of a modem generation: the record size, and per technology (path tables, per-band index lists) and the
      * per-band record counts.
@@ -568,6 +572,89 @@ object RfCardSubband {
         }
     }
 
+    // ---------------------------------------------------------------- a board without a 28B part
+
+    /** A range of a 2.4 / 2.6 entry: its entry, its fields, and their values. */
+    private class Range(val entry: Entry) {
+        val fields = entries(entry.value)
+        val values = varints(fields)
+        val half get() = values[3] ?: 0
+        val width get() = (values[5] ?: 0).toInt()
+    }
+
+    /**
+     * res_subband.py keep_lower_half: a carrier stays in sub-band 0 as long as it fits there (2.6's kHz). The stock tables
+     * move it to sub-band 1 as soon as it fits in that one, which takes 778-783 MHz off the 28A part.
+     */
+    private fun keepLowerHalf(cmn: CmnFields) {
+        val fields = b28Fields(cmn.f2)
+        for (e in cmn.f2.filter { it.number == 4 && span(it, 1, 2) in B28_EARFCN }) {
+            val (first, _) = span(e, 1, 2)
+            val (low, high) = if (first == 9210L) 758000L to 803000L else 703000L to 748000L
+            val limits = fields.first { it.number == 6 && span(it, 2, 3) == low to high }
+            val top = entries(limits.value).filter { it.number == 2 }.map { varints(entries(it.value)) }.first { (it[1] ?: 0) == 0L }.getValue(3)
+            val outer = entries(e.value)
+            val ranges = outer.filter { it.number == 2 }.map(::Range)
+            val halves = listOf(0L, 1L).map { half -> ranges.filter { it.half == half }.associateBy { it.width } }
+            if (halves.any { it.keys != BANDWIDTH_KHZ.indices.toSet() }) throw Refused("field 2.4 does not have one switch point per bandwidth")
+            for (width in BANDWIDTH_KHZ.indices) {
+                val lower = halves[0].getValue(width)
+                val upper = halves[1].getValue(width)
+                val now = lower.values.getValue(2)
+                if (upper.values[1] != now + 1) throw Refused("field 2.4: the sub-bands do not follow each other")
+                val last = maxOf(now, first + (top - BANDWIDTH_KHZ[width] / 2 - low) / 100)
+                if (last == now) continue
+                only(lower.fields, 2).set(last)
+                only(upper.fields, 1).set(last + 1)
+                lower.entry.set(join(lower.fields))
+                upper.entry.set(join(upper.fields))
+            }
+            e.set(join(outer))
+        }
+    }
+
+    /** res_subband.py borrow_b20_port: each RX twin whose devices one B20 RX path uses too gets that path's chain. Returns twin -> B20 path. */
+    private fun borrowB20Port(cmn: CmnFields, twins: Collection<Int>): Map<Int, Int> {
+        fun devices(path: Int) = cmn.chain(path).second.map { it.key }
+        fun receives(path: Int) = cmn.record42(path)[0] == 0
+        val b20 = cmn.paths.filter { path -> receives(path) && cmn.bands(path).any { (it.tech to it.band) == B20 } }
+        val out = LinkedHashMap<Int, Int>()
+        for (twin in twins.sorted().filter(::receives)) {
+            val source = b20.filter { devices(it) == devices(twin) }.singleOrNull() ?: continue
+            if (cmn.chainRaw(twin).contentEquals(cmn.chainRaw(source))) continue
+            cmn.e44[cmn.index.getValue(twin)].set(cmn.chainRaw(source))
+            out[twin] = source
+        }
+        return out
+    }
+
+    /**
+     * [cmn] for a board without a part for 28B, as the China OnePlus 13 (measured 2026-12-17; docs/rf-card-override.md).
+     * What fits in 28A stays there, as the card does without the split. With [b20Port] 28B receives through B20's port
+     * where the card has a B20 path on the same devices: its filter (791-821 MHz) passes most of 783-803 MHz, and on the
+     * port the donor names there is nothing. Only field 2.4 and those paths' chains change; the twins, their calibration
+     * and RES stay as they are.
+     */
+    fun without28bPart(cmn: Cmn, b20Port: Boolean): Cmn {
+        val fields = CmnFields(cmn.raw)
+        keepLowerHalf(fields)
+        val borrowed = if (b20Port) borrowB20Port(fields, cmn.twins.values) else emptyMap()
+        val raw = fields.serialize()
+
+        val old = CmnFields(cmn.raw)
+        val new = CmnFields(raw)
+        fun rest(list: List<Entry>, changed: Int) = list.filter { it.number != changed }.map { it.number to it.raw?.toList() }
+        check(rest(old.f2, 4) == rest(new.f2, 4)) { "28B cmn check: field 2 outside 2.4" }
+        check(rest(old.inner, 44) == rest(new.inner, 44)) { "28B cmn check: field 1 outside 1.44" }
+        check(old.paths.filter { !old.chainRaw(it).contentEquals(new.chainRaw(it)) }.toSet() == borrowed.keys) { "28B cmn check: chains" }
+        return Cmn(raw, efsOf(raw), cmn.twins, cmn.split, cmn.report, cmn.donorTwins)
+    }
+
+    /** The half of B28 (0: 28A, 1: 28B) a split cmn puts an LTE carrier in, by its EARFCN and 2.4's bandwidth index; null outside B28. */
+    fun halfOf(cmnRaw: ByteArray, earfcn: Int, width: Int): Int? = b28Fields(CmnFields(cmnRaw).f2).filter { it.number == 4 }
+        .flatMap { e -> entries(e.value).filter { it.number == 2 }.map(::Range) }
+        .firstOrNull { it.width == width && earfcn in (it.values[1] ?: 0)..(it.values[2] ?: 0) }?.half?.toInt()
+
     // ---------------------------------------------------------------- RES field 4
 
     private fun bandKey(entry21: ByteArray): Pair<Int, Int> {
@@ -939,6 +1026,9 @@ object RfCardSubband {
          * from a donor that only partly matches 86 of 418 were right (docs/findings.md, leave-one-out, 2026-12-17).
          */
         val sameFrontEnd get() = cmn.report.all { it.sameChain } && sharedPaths * 3 >= paths
+
+        /** [RfCardSubband.without28bPart] on this source's cmn. */
+        fun without28bPart(b20Port: Boolean) = Source(card, donor, without28bPart(cmn, b20Port), donorResRaw, sharedPaths, paths)
     }
 
     /** Direction, bands and device chain of every path; [chain] null leaves a path out. */

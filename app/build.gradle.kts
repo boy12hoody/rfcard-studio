@@ -28,8 +28,8 @@ android {
         applicationId = "im.hiroki.rfcardstudio"
         minSdk = 31
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.4.3"
+        versionCode = 17
+        versionName = "1.4.4"
         buildConfigField("String", "COMMIT", "\"${git("rev-parse", "--short=8", "HEAD") ?: "unknown"}\"")
     }
 

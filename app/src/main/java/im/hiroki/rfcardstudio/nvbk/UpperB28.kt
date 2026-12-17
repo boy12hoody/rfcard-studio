@@ -4,9 +4,9 @@ import im.hiroki.rfcardstudio.rfcard.putU32le
 import im.hiroki.rfcardstudio.rfcard.u32le
 
 /**
- * Band 28's upper half (28B, downlink 773-803 MHz) as a secondary carrier only. On the China OnePlus 13 it receives on
- * one antenna and cannot transmit (2026-12-17): a phone that camps on a channel there has signal bars and no service,
- * while the same channel carries data as a secondary carrier under another band. The modem has a list for this,
+ * Band 28's upper half (28B, downlink 773-803 MHz) as a secondary carrier only. On the China OnePlus 13 it cannot transmit
+ * (2026-12-17): a phone that camps on a channel there has signal bars and no service, while the same channel carries data
+ * as a secondary carrier under another band. The modem has a list for this,
  * `blacklist_freq_list`: cell selection passes over the LTE channels in it, and secondary carriers are not affected
  * (qcom-rfcard-efs-override docs/findings.md). It holds downlink EARFCNs as 32-bit numbers, without a header, and is
  * read when the modem starts. Each SIM slot has a file of its own, and both get the same list: the phone cannot transmit
@@ -26,7 +26,7 @@ object UpperB28 {
 
     /**
      * The upper-half channels known by country (MCC), from the band plan: Taiwan Mobile's 9560 (783-803 MHz). Far
-     * EasTone's 9435 is excluded because it was not measured on a card that splits the band.
+     * EasTone's 9435 (778-783 MHz) is not in it: the app's cmn keeps that one on the lower half's parts, which transmit.
      */
     private val KNOWN = mapOf("466" to listOf(9560))
 

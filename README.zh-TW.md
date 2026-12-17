@@ -39,7 +39,7 @@
 要復原：右上角設定 →「移除覆寫檔」。
 
 **國行機型的 B28 上半段（28B）。** 國行一加 13 的 28B 收得到、發不出去，所以 App 只把它當輔助載波，並讓數據機不要停在電信商的 28B 頻點上。
-下半段（28A）不受影響。需要 KernelSU，也要重新啟動手機；做法見 [docs/rf-card-override.md](docs/rf-card-override.md)。
+1.4.4 起主天線改走 B20 的接收埠，也收得到 28B（國行一加 13 實測過，國行一加 15 套用相同做法，還沒實測）。能放進下半段（28A）的頻點都留在 28A。需要 KernelSU，也要重新啟動手機；做法見 [docs/rf-card-override.md](docs/rf-card-override.md)。
 
 **內建 5G 組合。** 在設定開啟「內建 5G 組合」，再按「尋找組合」。選「全部合併」時，App 會先用這支手機的卡，再從 POCO F8 Ultra／Redmi K90 Pro Max 的 34 張卡補上 EN-DC 和 NR-CA 組合。LTE CA 只用這支手機的卡。
 POCO F8 Ultra／Redmi K90 Pro Max 本身已有這些卡，OnePlus 16 的路由格式不同，這兩款都不會顯示開關。

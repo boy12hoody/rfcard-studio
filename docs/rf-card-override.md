@@ -272,5 +272,15 @@ modem starts). Cell selection then passes over them; secondary carriers are not 
 - The list is written before the calibration module is installed, because the module also takes the 28A-only limit out, and
   is taken out when the module is removed, when the limit comes back.
 - Entries for other channels in those files are kept.
+- From 1.4.4 the split is fitted to a board without a 28B part, in the cmn only (`RfCardSubband.without28bPart`, the same
+  files as `res_subband.py --keep-28a --b20-port`):
+  - **What fits in 28A stays there.** The donor's table moves a carrier to 28B as soon as it fits there, which took Far
+    EasTone's 9435 (778-783 MHz) off the parts that receive and transmit it. Now it is on 28A, as without the split. By the
+    tables; not measured on the air. All China models.
+  - **28B receives through B20's port** (filter 791-821 MHz, the same amplifier and switch). Measured on the China OnePlus
+    13 on 2026-12-17, 9560 (783-803 MHz) as a secondary carrier, old and new twice in turn: the main antenna went from -132 /
+    -134 dBm to -101 / -102, level with the other one, and 9560 carried about 153 bits per resource block where it had 80.
+    Whole downloads averaged 63 and 68 Mbps with the runs overlapping. It still cannot transmit. The China OnePlus 15's cards
+    (0301-0305) wire B20 and 28B the same way and get it too, not measured. The Ace 6T's have no B20.
 - Only the OnePlus 13 was measured. The other China models in `PhoneHardware` are treated alike, untested.
 - Not tested: idle reselection and a handover ordered by the network to a listed channel.

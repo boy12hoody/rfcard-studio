@@ -40,10 +40,19 @@ object PhoneHardware {
 
     /**
      * China hardware. OnePlus lists only band 28's lower half for it, and on the OnePlus 13 the upper half proved to
-     * receive only, so there the sub-bands come as a secondary carrier ([im.hiroki.rfcardstudio.nvbk.UpperB28]).
+     * receive only: the board has no part for it. So what fits in the lower half stays there, and the upper half comes as
+     * a secondary carrier ([im.hiroki.rfcardstudio.nvbk.UpperB28]).
      * Only the OnePlus 13 was measured; the others are taken to be alike.
      */
     fun china(model: String) = model in CHINA_PROJECTS.values
+
+    /**
+     * China hardware where 28B receives through B20's port ([im.hiroki.rfcardstudio.rfcard.RfCardSubband.without28bPart]).
+     * Measured on the OnePlus 13 (2026-12-17); the China OnePlus 15's cards wire B20 and 28B alike (0301-0305), not measured.
+     */
+    private val B20_PORT = setOf("PJZ110", "PLK110")
+
+    fun upperB28ThroughB20(model: String) = model in B20_PORT
 
     fun subbandVerified(model: String) = model in SUBBAND_VERIFIED
 

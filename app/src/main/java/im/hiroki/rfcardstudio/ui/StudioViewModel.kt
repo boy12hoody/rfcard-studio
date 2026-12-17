@@ -337,11 +337,16 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private var subbandSource: SubbandSource? = null
     private var subbandTried: String? = null
 
-    /** The first other card whose B28 / n28 split this card can take ([RfCardSubband.pickDonor]); null when none. */
+    /**
+     * The first other card whose B28 / n28 split this card can take ([RfCardSubband.pickDonor]), fitted to China hardware,
+     * which has no part for the upper half; null when none.
+     */
     private fun subbandSource(card: String, cards: Map<String, String>): SubbandSource? {
         if (subbandTried == card) return subbandSource
         val files = RfCardPhone.read(cards.values)
+        val hardware = PhoneHardware.model()
         val found = RfCardSubband.pickDonor(card, cards.mapValues { files.getValue(it.value) })
+            ?.let { if (PhoneHardware.china(hardware)) it.without28bPart(PhoneHardware.upperB28ThroughB20(hardware)) else it }
         subbandSource = found
         subbandTried = card
         return found
