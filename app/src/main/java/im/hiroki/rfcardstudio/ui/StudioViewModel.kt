@@ -142,7 +142,27 @@ data class UiState(
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private val backups = PartitionBackups(app)
-    private val current = MutableStateFlow(UiState(step = null))
+    /** The switches as last set, so the app opens with them: a build is compared to the phone's with them. */
+    private val saved = app.getSharedPreferences("options", android.content.Context.MODE_PRIVATE)
+    private val current = MutableStateFlow(UiState(step = null, options = savedOptions()))
+
+    private fun savedOptions() = Options().let { d ->
+        Options(
+            ulCa = saved.getBoolean("ul_ca", d.ulCa),
+            lowerMimo = saved.getBoolean("lower_mimo", d.lowerMimo),
+            endc = saved.getBoolean("endc", d.endc),
+            nrca = saved.getBoolean("nrca", d.nrca),
+            subBands = saved.getBoolean("sub_bands", d.subBands),
+        )
+    }
+
+    private fun save(options: Options) = saved.edit()
+        .putBoolean("ul_ca", options.ulCa)
+        .putBoolean("lower_mimo", options.lowerMimo)
+        .putBoolean("endc", options.endc)
+        .putBoolean("nrca", options.nrca)
+        .putBoolean("sub_bands", options.subBands)
+        .apply()
     val state: StateFlow<UiState> get() = current
 
     init {
@@ -212,7 +232,13 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             card, scan, stockRes, stockCmn, RfCardInspect.contents(stockRes),
             RfCardInspect.inPlace(res, cmn, stockRes, knownCmn), res, cmn, ModemRestart.refusal() == null, subband,
         )
-        current.update { it.copy(phone = phone, options = if (subband?.active == true) it.options else it.options.copy(subBands = false)) }
+        // The switch follows the phone: on while the cmn in place carries the sub-bands, off while they cannot be had.
+        val subBands = when {
+            subband?.active != true -> false
+            subband.inPlace -> true
+            else -> null
+        }
+        current.update { it.copy(phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options) }
     }
 
     /** Built once per card: reading and trying every card takes a few seconds. */
@@ -322,7 +348,9 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         put("tftp_path", "/readonly/firmware/image/modem_pr/so/${build.baseCard}.mbn")
     }
 
-    fun change(options: Options) = current.update { if (it.step != null) it else it.copy(options = options, choice = null, preview = null) }
+    fun change(options: Options) {
+        if (current.getAndUpdate { if (it.step != null) it else it.copy(options = options, choice = null, preview = null) }.step == null) save(options)
+    }
 
     fun pick(candidate: RfCardDonor.Candidate) {
         val phone = current.value.phone ?: return

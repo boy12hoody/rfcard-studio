@@ -178,7 +178,9 @@ private fun LookFor(options: Options, idle: Boolean, onChange: (Options) -> Unit
     SwitchRow(R.string.option_nrca, R.string.option_nrca_note, options.nrca, idle) { onChange(options.copy(nrca = it)) }
     SwitchRow(R.string.option_ul_ca, R.string.option_ul_ca_note, options.ulCa, idle) { onChange(options.copy(ulCa = it)) }
     SwitchRow(R.string.option_lower_mimo, R.string.option_lower_mimo_note, options.lowerMimo, idle) { onChange(options.copy(lowerMimo = it)) }
-    if (options != Options()) TextButton({ onChange(Options()) }, enabled = idle) { Text(stringResource(R.string.options_reset)) }
+    // The sub-band switch has its own part and stays as it is.
+    val defaults = Options(subBands = options.subBands)
+    if (options != defaults) TextButton({ onChange(defaults) }, enabled = idle) { Text(stringResource(R.string.options_reset)) }
 }
 
 @Composable
