@@ -104,6 +104,24 @@ object NvbkModule {
         return Bases(dynamic, dynamicDevice, static, staticDevice)
     }
 
+    /**
+     * Both backups as the links show them, for [SubbandCheck]: read only, each null when its link is not there, and
+     * read whatever they hold (the check says what is wrong with them).
+     */
+    fun images(context: Context): Pair<SubbandCheck.Image?, SubbandCheck.Image?> {
+        fun read(link: String, name: String): SubbandCheck.Image? {
+            if (!exists(link)) return null
+            val device = runCatching { baseDevice(link) }.getOrNull()
+            return try {
+                SubbandCheck.Image(device, readDevice(context, device ?: link, name), null)
+            } catch (failure: Exception) {
+                SubbandCheck.Image(device, null, failure.message ?: failure.javaClass.simpleName)
+            }
+        }
+        val slot = runCatching { slot() }.getOrDefault("")
+        return read("$BY_NAME/oplusdycnvbk", "check-dynamic.img") to read("$BY_NAME/oplusstanvbk$slot", "check-static.img")
+    }
+
     private fun readConf(dir: String): Map<String, String> {
         val text = RootShell.run("cat '$dir/images.conf' 2>/dev/null").out
         return text.lines().filter { '=' in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }

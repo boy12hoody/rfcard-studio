@@ -143,6 +143,7 @@
     <string name="legacy_saved">Saved to %1$s</string>
     <string name="legacy_sources">Sources</string>
     <string name="step_preparing">Building the calibration for the sub-band paths from this phone\'s own NV backups…</string>
+    <string name="step_inspecting">Reading the cards, NV backups and calibration files, without writing anything…</string>
     <string name="done_subband_installed">Calibration module installed</string>
     <string name="done_subband_removed">The calibration module goes at the next restart</string>
     <string name="fail_subband">The sub-bands cannot be set up</string>
@@ -166,4 +167,11 @@
     <string name="subband_failed">The calibration module is installed, but the modem did not load the calibration it built. Do not add the sub-bands.</string>
     <string name="subband_failed_in_place">The override in place carries the sub-bands without their calibration. If there is no signal, write the original contents now.</string>
     <string name="subband_install_again">Build and install again</string>
+    <string name="subband_unverified">The sub-band calibration has only been tried on the China OnePlus 13 hardware (PJZ110). On this phone (%1$s) the module is not installed. The read-only check reads the partitions and calibration files, tries the build in memory, writes nothing, and saves a report.</string>
+    <string name="subband_check">Read-only check</string>
+    <string name="subband_check_possible">Every step went through, the build in memory included. That does not show the modem will take it: send the report back before anything is installed.</string>
+    <string name="subband_check_not_needed">This phone\'s card splits B28 and n28 itself; there is nothing to add.</string>
+    <string name="subband_check_blocked">It stops here:</string>
+    <string name="subband_check_saved">Report saved to %1$s</string>
+    <string name="subband_check_copy">Copy the report</string>
 </resources>

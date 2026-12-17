@@ -648,26 +648,37 @@ object RfCardSubband {
      * twin records on the card's own RES (0682's cmn goes through for 0542, its RES does not: its TX flag is 6 where
      * 0542's is f). Null when none can.
      */
-    fun pickDonor(card: String, cards: Map<String, ByteArray>): Source? {
+    fun pickDonor(card: String, cards: Map<String, ByteArray>): Source? =
+        cards.keys.sorted().filter { it != card }.firstNotNullOfOrNull { tryDonor(card, it, cards).getOrNull() }
+
+    /** Every other card tried as [pickDonor] tries them, in its order: card -> the source, or why it cannot give one. */
+    fun tryDonors(card: String, cards: Map<String, ByteArray>): Map<String, Result<Source>> =
+        cards.keys.sorted().filter { it != card }.associateWith { tryDonor(card, it, cards) }
+
+    private fun tryDonor(card: String, donor: String, cards: Map<String, ByteArray>): Result<Source> = runCatching {
         val baseDats = RfCardMbn.rfcardDats(cards.getValue(card))
-        val baseCmn = baseDats.firstOrNull { it.name.endsWith("_cmn.dat") } ?: return null
-        val baseRes = baseDats.firstOrNull { it.name.endsWith("_res.dat") } ?: return null
-        val baseCmnRaw = RfCardZlib.decompress(baseCmn.efs, 5)
-        val baseResRaw = RfCardZlib.decompress(baseRes.efs, 5)
-        for (donor in cards.keys.sorted()) {
-            if (donor == card) continue
-            val found = runCatching {
-                val dats = RfCardMbn.rfcardDats(cards.getValue(donor))
-                val donorCmn = RfCardZlib.decompress(dats.first { it.name.endsWith("_cmn.dat") }.efs, 5)
-                if (donorSplit(donorCmn) == null) return@runCatching null
-                val donorRes = RfCardZlib.decompress(dats.first { it.name.endsWith("_res.dat") }.efs, 5)
-                val cmn = cmn(baseCmnRaw, donorCmn, baseCmn.mbn[1].toInt() and 0xFF)
-                res(baseResRaw, donorRes, cmn)
-                Source(card, donor, cmn, donorRes)
-            }.getOrNull()
-            if (found != null) return found
+        val baseCmn = baseDats.firstOrNull { it.name.endsWith("_cmn.dat") } ?: throw Refused("card $card has no cmn")
+        val baseRes = baseDats.firstOrNull { it.name.endsWith("_res.dat") } ?: throw Refused("card $card has no res")
+        val dats = RfCardMbn.rfcardDats(cards.getValue(donor))
+        val donorCmn = RfCardZlib.decompress(dats.first { it.name.endsWith("_cmn.dat") }.efs, 5)
+        if (donorSplit(donorCmn) == null) {
+            val split = runCatching { splitBands(donorCmn) }.getOrNull()
+            throw Refused(if (split.isNullOrEmpty()) "splits nothing" else "splits ${split.keys.joinToString { bandName(it) }}, not exactly B28 + n28")
         }
-        return null
+        val donorRes = RfCardZlib.decompress(dats.first { it.name.endsWith("_res.dat") }.efs, 5)
+        val cmn = cmn(RfCardZlib.decompress(baseCmn.efs, 5), donorCmn, baseCmn.mbn[1].toInt() and 0xFF)
+        res(RfCardZlib.decompress(baseRes.efs, 5), donorRes, cmn)
+        Source(card, donor, cmn, donorRes)
+    }
+
+    /** (technology, band) -> the sub-bands a cmn splits it into (fields 2.3 / 2.5); empty when it splits nothing. */
+    fun splitBands(cmnRaw: ByteArray): Map<Pair<Int, Int>, List<Int>> = CmnFields(cmnRaw).splitBands()
+
+    /** B28 / n28 by name; any other as the cmn numbers it ("LTE 40"), since how NR bands are numbered there is not known. */
+    fun bandName(key: Pair<Int, Int>) = when (key) {
+        LTE to 27 -> "B28"
+        NR to 13 -> "n28"
+        else -> (if (key.first == NR) "NR " else if (key.first == LTE) "LTE " else "tech ${key.first} ") + key.second
     }
 
     /** An EFS res ([RfCardMbn.toEfs] layout) with the twin records added, in the same layout. */

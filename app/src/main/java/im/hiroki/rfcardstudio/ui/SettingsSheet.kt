@@ -45,6 +45,9 @@ import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import im.hiroki.rfcardstudio.nvbk.SubbandCheck
 
 /** Everything that is not the next step: where combos come from, what to look for, going back, and about. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,7 +64,7 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
             LookFor(state.options, idle, model::change)
             state.phone?.subband?.let { subband ->
                 HorizontalDivider()
-                SubBands(subband, state.options, idle, model, onAsk)
+                SubBands(subband, state.options, state.subbandCheck, idle, model, onAsk)
             }
             state.phone?.let { phone ->
                 HorizontalDivider()
@@ -82,8 +85,14 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
 
 /** B28 / n28 sub-bands: the calibration module first, then the switch that adds them to a build. */
 @Composable
-private fun SubBands(subband: Subband, options: Options, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(R.string.subband_title) {
+private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone?, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(R.string.subband_title) {
     Quiet(stringResource(R.string.subband_note))
+    if (!subband.verified) {
+        Quiet(stringResource(R.string.subband_unverified, subband.hardware.orEmpty()))
+        Outlined(R.string.subband_check, idle, model::checkSubbands)
+        if (check != null) CheckResult(check)
+        return@Part
+    }
     val unsupported = subband.unsupported
     if (unsupported != null) {
         Quiet(stringResource(R.string.subband_unsupported, unsupported))
@@ -119,6 +128,27 @@ private fun SubBands(subband: Subband, options: Options, idle: Boolean, model: S
             Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
         }
     }
+}
+
+/** The read-only check's verdict, what stops it, where the report is, and a button to copy it. */
+@Composable
+private fun CheckResult(check: SubbandCheckDone) {
+    val clipboard = LocalClipboardManager.current
+    val report = check.report
+    Quiet(
+        stringResource(
+            when (report.verdict) {
+                SubbandCheck.Verdict.LOOKS_POSSIBLE -> R.string.subband_check_possible
+                SubbandCheck.Verdict.NOT_NEEDED -> R.string.subband_check_not_needed
+                SubbandCheck.Verdict.BLOCKED -> R.string.subband_check_blocked
+            },
+        ),
+    )
+    if (report.blockers.isNotEmpty()) {
+        SelectionContainer { Text(report.blockers.joinToString("\n") { "• $it" }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+    }
+    Quiet(stringResource(R.string.subband_check_saved, check.path))
+    Outlined(R.string.subband_check_copy, true) { clipboard.setText(AnnotatedString(report.text)) }
 }
 
 @Composable

@@ -64,4 +64,5 @@ internal fun stepText(step: Step): Int = when (step) {
     Step.RESTARTING -> R.string.step_restarting
     Step.SAVING -> R.string.step_saving
     Step.PREPARING -> R.string.step_preparing
+    Step.INSPECTING -> R.string.step_inspecting
 }

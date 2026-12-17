@@ -165,4 +165,39 @@ class SubbandCalTest {
             assertEquals("rfid $rfid", before, after)
         }
     }
+
+    private fun checkInputs(card: String, cards: List<String>) = SubbandCheck.Inputs(
+        device = listOf("model" to "test"),
+        card = card,
+        cards = cards.associateWith { file("rf_config_${it}_0_0.mbn") },
+        ksud = true,
+        lsm = "capability,selinux,baseband_guard",
+        links = "",
+        dynamic = SubbandCheck.Image("dyn", file("dynamic.img"), null),
+        static = SubbandCheck.Image("sta", file("static.img"), null),
+        efs = { item -> File(root(), "rfnv-stock/%08d".format(item)).takeIf { it.exists() }?.readBytes() },
+    )
+
+    /** The read-only check on the phone the route was tried on: every step goes through, with the variant and twins it used. */
+    @Test
+    fun checkPassesOnTheTriedPhone() {
+        val report = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0850")))
+        assertEquals(report.text, SubbandCheck.Verdict.LOOKS_POSSIBLE, report.verdict)
+        assertTrue(report.text, "static variant in use: 3 " in report.text)
+        assertTrue(report.text, "0850: takes; twins 73->218, 74->219, 77->220, 79->221" in report.text)
+        assertTrue(report.text, "files with twin calibration:" in report.text)
+    }
+
+    @Test
+    fun checkSaysWhatStopsIt() {
+        val alone = SubbandCheck.inspect(checkInputs("0542", listOf("0542")))
+        assertEquals(SubbandCheck.Verdict.BLOCKED, alone.verdict)
+        assertEquals(listOf("no other card's B28 / n28 split fits card 0542"), alone.blockers)
+        val noBackup = SubbandCheck.inspect(checkInputs("0542", listOf("0542", "0850")).let {
+            SubbandCheck.Inputs(it.device, it.card, it.cards, false, null, "", null, null, it.efs)
+        })
+        assertEquals(listOf("no KernelSU (/data/adb/ksud)", "no readable OEMNVBK dynamic backup (oplusdycnvbk)"), noBackup.blockers)
+        // A card that splits B28 and n28 itself needs nothing.
+        assertEquals(SubbandCheck.Verdict.NOT_NEEDED, SubbandCheck.inspect(checkInputs("0850", listOf("0542", "0850"))).verdict)
+    }
 }

@@ -141,6 +141,7 @@
     <string name="legacy_saved">已保存到 %1$s</string>
     <string name="legacy_sources">来源</string>
     <string name="step_preparing">正在用这台手机自己的 NV 备份生成子频段路径的校准…</string>
+    <string name="step_inspecting">正在读取卡、NV 备份和校准文件，不会写入任何内容…</string>
     <string name="done_subband_installed">已安装校准模块</string>
     <string name="done_subband_removed">校准模块将在下次重启时移除</string>
     <string name="fail_subband">无法设置子频段</string>
@@ -164,4 +165,11 @@
     <string name="subband_failed">校准模块已安装，但基带没有加载它生成的校准。请不要加入子频段。</string>
     <string name="subband_failed_in_place">当前的覆盖文件带有子频段，却没有对应的校准。如果没有信号，请立即写入原厂内容。</string>
     <string name="subband_install_again">重新生成并安装</string>
+    <string name="subband_unverified">子频段校准只在一加 13 国行硬件（PJZ110）上试过，这台手机（%1$s）不会安装模块。只读检查会读取分区和校准文件，在内存里试做一次，不写入任何内容，结果保存为报告。</string>
+    <string name="subband_check">只读检查</string>
+    <string name="subband_check_possible">每一步都通过了，包括在内存里试做。这不代表基带一定会接受：安装任何东西之前，请先把报告发回来。</string>
+    <string name="subband_check_not_needed">这台手机的卡本来就把 B28 和 n28 切成两半，不需要再加。</string>
+    <string name="subband_check_blocked">卡在这里：</string>
+    <string name="subband_check_saved">报告已保存到 %1$s</string>
+    <string name="subband_check_copy">复制报告</string>
 </resources>

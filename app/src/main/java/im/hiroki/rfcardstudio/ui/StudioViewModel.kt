@@ -1,16 +1,20 @@
 package im.hiroki.rfcardstudio.ui
 
 import android.app.Application
+import android.os.Build
+import im.hiroki.rfcardstudio.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import im.hiroki.rfcardstudio.modem.Chip
 import im.hiroki.rfcardstudio.modem.ModemHelper
 import im.hiroki.rfcardstudio.modem.ModemRestart
 import im.hiroki.rfcardstudio.modem.PartitionBackups
+import im.hiroki.rfcardstudio.modem.PhoneHardware
 import im.hiroki.rfcardstudio.modem.StudioError
 import im.hiroki.rfcardstudio.modem.RootShell
 import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.nvbk.OemNvbk
 import im.hiroki.rfcardstudio.nvbk.SubbandCal
+import im.hiroki.rfcardstudio.nvbk.SubbandCheck
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect
@@ -34,7 +38,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** What is being done now; one thing at a time. */
-enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING, SAVING, PREPARING }
+enum class Step { CHECKING, BUILDING, BACKING_UP, WRITING, REMOVING, RESTARTING, SAVING, PREPARING, INSPECTING }
 
 /**
  * The B28 / n28 sub-bands ([RfCardSubband]): twin paths that need calibration the modem restores from patched NV
@@ -49,9 +53,19 @@ class Subband(
     val twins: Map<Int, Int>?,
     /** The pair in place carries the sub-bands. */
     val inPlace: Boolean,
+    /**
+     * The phone's hardware is one the calibration was tried on ([PhoneHardware.subbandVerified]); on any other the
+     * module is not installed, and only the read-only check ([StudioViewModel.checkSubbands]) is offered.
+     */
+    val verified: Boolean = true,
+    /** The hardware model ([PhoneHardware.model]). */
+    val hardware: String? = null,
 ) {
-    val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
+    val active get() = verified && unsupported == null && module?.state == NvbkModule.State.ACTIVE
 }
+
+/** A read-only sub-band check ([SubbandCheck]) and where its report was saved. */
+class SubbandCheckDone(val report: SubbandCheck.Report, val path: String)
 
 /** What the sub-bands are built from ([RfCardSubband.pickDonor]). */
 internal typealias SubbandSource = RfCardSubband.Source
@@ -138,6 +152,8 @@ data class UiState(
     val legacy: Legacy? = null,
     /** The calibration module changed; it acts once the phone restarts. */
     val rebootDue: Boolean = false,
+    /** The last read-only sub-band check on this phone. */
+    val subbandCheck: SubbandCheckDone? = null,
 )
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -257,6 +273,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Null on a phone without OPLUS NV backups; else whether the sub-bands can be had and where they stand. */
     private fun lookSubband(card: String, cards: Map<String, String>, cmn: ByteArray?): Subband? {
+        val hardware = PhoneHardware.model()
+        if (!PhoneHardware.subbandVerifiedHere()) return Subband(null, null, null, null, false, verified = false, hardware = hardware)
         if (RootShell.run("[ -e /dev/block/bootdevice/by-name/oplusdycnvbk ]").code != 0) return null
         NvbkModule.unsupported()?.let { return Subband(it, null, null, null, false) }
         val source = subbandSource(card, cards)
@@ -466,6 +484,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val phone = current.value.phone ?: return
         run(Step.PREPARING) {
             fun refuse(why: String): Nothing = throw StudioError(StudioError.Kind.SUBBAND, why)
+            if (!PhoneHardware.subbandVerifiedHere()) refuse("not tried on ${PhoneHardware.model()} hardware; run the read-only check instead")
             NvbkModule.unsupported()?.let { refuse(it) }
             val source = subbandSource(phone.card, RfCardPhone.list()) ?: refuse("no other card of this phone splits B28 and n28 in a way card ${phone.card} can take")
             try {
@@ -490,6 +509,46 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             current.update { it.copy(rebootDue = true) }
             look()
             current.update { it.copy(notice = Notice.Done(Notice.What.SUBBAND_INSTALLED, false, true)) }
+        }
+    }
+
+    /**
+     * The read-only sub-band check: reads the cards, the NV backups and EFS's calibration files, builds the twins'
+     * calibration in memory, and saves the report to the app's folder
+     * (Android/data/im.hiroki.rfcardstudio/files/subband-check/). Nothing is written to the phone.
+     */
+    fun checkSubbands() {
+        val phone = current.value.phone ?: return
+        run(Step.INSPECTING) {
+            val cards = RfCardPhone.list()
+            val files = RfCardPhone.read(cards.values)
+            val device = listOf(
+                "model" to Build.MODEL,
+                "brand" to Build.BRAND,
+                "market name" to PhoneHardware.property("ro.vendor.oplus.market.name"),
+                "project" to PhoneHardware.project(),
+                "hardware" to PhoneHardware.model(),
+                "SoC" to PhoneHardware.property("ro.soc.model"),
+                "build" to PhoneHardware.property("ro.build.display.id"),
+                "app" to BuildConfig.VERSION_NAME,
+            )
+            val (dynamic, static) = NvbkModule.images(app)
+            val report = ModemHelper.open(app).use { helper ->
+                SubbandCheck.inspect(
+                    SubbandCheck.Inputs(
+                        device, phone.card, cards.mapValues { files.getValue(it.value) },
+                        ksud = RootShell.run("[ -x /data/adb/ksud ]").code == 0,
+                        lsm = RootShell.run("cat /sys/kernel/security/lsm 2>/dev/null").out.trim().ifEmpty { null },
+                        links = RootShell.run("ls -l /dev/block/bootdevice/by-name/ 2>/dev/null | grep -i nvbk").out,
+                        dynamic = dynamic, static = static,
+                        efs = { item -> helper.read(NvbkModule.rfnvPath(item)) },
+                    ),
+                )
+            }
+            val root = app.getExternalFilesDir("subband-check") ?: File(app.filesDir, "subband-check")
+            val file = File(root.apply { mkdirs() }, "${PhoneHardware.model()}-${phone.card}-${System.currentTimeMillis() / 1000}.txt")
+            file.writeText(report.text)
+            current.update { it.copy(subbandCheck = SubbandCheckDone(report, file.absolutePath)) }
         }
     }
 
