@@ -9,7 +9,9 @@ import java.io.File
  * reports the international model in Build.MODEL, while the boot loader's project number (ro.boot.prjname) stays.
  * The RF cards and the NV backups follow the hardware. Taken from telecom-watch (CaCombos.hardwareModel), whose table
  * comes from github.com/koaaN/oplus-region-unlock's verified models; 23821 is also in OnePlus community lists (a
- * native OxygenOS OnePlus 13 is 23894, other hardware).
+ * native OxygenOS OnePlus 13 is 23894, other hardware). The OnePlus 15's were checked in its official firmware
+ * (2026-12-17): the China build is made for 24831, the international one for 24863, and their dtbo lists the two as
+ * different hardware. The 15T's is from koaaN/DeepTest2.0, the Turbo 6's from kmiit/twrp_device_oplus_sm87xx.
  */
 object PhoneHardware {
     /** Project number -> China model. */
@@ -17,6 +19,8 @@ object PhoneHardware {
         "23821" to "PJZ110", // OnePlus 13
         "24821" to "PKX110", // OnePlus 13T
         "24831" to "PLK110", // OnePlus 15
+        "25821" to "PLZ110", // OnePlus 15T
+        "24816" to "PLU110", // OnePlus Turbo 6
         "24811" to "PKR110", // OnePlus Ace 5 Pro
         "23851" to "PKG110", // OnePlus Ace 5
         "24851" to "PLQ110", // OnePlus Ace 6
@@ -33,6 +37,13 @@ object PhoneHardware {
         ?: runCatching { File("/proc/oplusVersion/prjName").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     fun model(): String = model(project(), Build.MODEL)
+
+    /**
+     * China hardware. OnePlus lists only band 28's lower half for it, and on the OnePlus 13 the upper half proved to
+     * receive only, so there the sub-bands come as a secondary carrier ([im.hiroki.rfcardstudio.nvbk.UpperB28]).
+     * Only the OnePlus 13 was measured; the others are taken to be alike.
+     */
+    fun china(model: String) = model in CHINA_PROJECTS.values
 
     fun subbandVerified(model: String) = model in SUBBAND_VERIFIED
 

@@ -24,4 +24,15 @@ class PhoneHardwareTest {
         assertFalse(PhoneHardware.subbandVerified("PLK110"))
         assertFalse(PhoneHardware.subbandVerified("PMB110"))
     }
+
+    @Test
+    fun chinaHardwareTakesTheUpperHalfAsSecondary() {
+        assertTrue(PhoneHardware.china(PhoneHardware.model("23821", "CPH2653")))
+        assertTrue(PhoneHardware.china("PLK110"))
+        // The OnePlus 15: the China hardware, whatever the firmware, not the international one.
+        assertTrue(PhoneHardware.china(PhoneHardware.model("24831", "CPH2747")))
+        assertFalse(PhoneHardware.china(PhoneHardware.model("24863", "CPH2747")))
+        assertEquals("PLZ110", PhoneHardware.model("25821", "PLZ110"))
+        assertFalse(PhoneHardware.china(PhoneHardware.model("23894", "CPH2653")))
+    }
 }

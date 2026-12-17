@@ -96,13 +96,13 @@ class RfCardEndcTest {
     @Test
     fun donor0550MatchesPython() = assertMatchesPython(
         build(donor0550()), "expected/0542_0_res_endc.dat", "expected/summary_endc.json",
-        "8c681f873930b34eb0db3d852ef83f77e513caaa288329e383758123db32c438",
+        "a0016deaff41862ba090cf1b88ddbb4225a3b336ab8d977b98d40b1bdad4745a",
     )
 
     @Test
     fun donor0850MatchesPython() = assertMatchesPython(
         build(donor0850()), "expected/0542_0_res_endc_0850.dat", "expected/summary_endc_0850.json",
-        "e37c82b00d19b3aacb719fa5ef1dcd87abdf3d32a7905b24e0da46c2e8dcc521",
+        "70a1b017e95a37c7ea494837f463060a25fa3d31568027efc74fa0cfe82d2994",
     )
 
     @Test
@@ -148,13 +148,13 @@ class RfCardEndcTest {
         val result = merged()
         assertMatchesPython(
             result, "expected/0542_0_res_merged.dat", "expected/summary_merged.json",
-            "aa37789ffc9b15cbe1338b8fcb61365fb4709904b142c3eefbab9b538aa10bde",
+            "0546f9cb4fedcde9653da02c46dba572f101c2f18c6c6de5c473d776b8e26a4f",
         )
         val summary = result.summary!!
         assertEquals(184, summary.lteAfter)
-        assertEquals(226, summary.endc!!.endcAfter)
+        assertEquals(181, summary.endc!!.endcAfter)
         assertEquals(mapOf("0850" to 38, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
-        assertEquals(mapOf("0850" to 84, "0852" to 9, "0552" to 55, "0682" to 14), summary.endc!!.addedByDonor.filterValues { it > 0 })
+        assertEquals(mapOf("0850" to 60, "0852" to 6, "0552" to 46, "0682" to 5), summary.endc!!.addedByDonor.filterValues { it > 0 })
         assertTrue(summary.endc!!.skippedDonors.isEmpty())
     }
 
@@ -218,6 +218,6 @@ class RfCardEndcTest {
         val endc = result.summary!!.endc!!
         assertEquals(1620, endc.endcBefore)
         assertEquals(1629, endc.endcAfter)
-        assertEquals("50120f8d572a2bb581c7974acc4385e23103814731945a322f472646b3ef95b9", sha256Hex(result.efsRes!!))
+        assertEquals("e3a458fd3496f73a494af393fae97a36ce13605eea04a9e8d9de5da513737409", sha256Hex(result.efsRes!!))
     }
 }

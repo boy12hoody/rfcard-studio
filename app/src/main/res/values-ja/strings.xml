@@ -97,6 +97,7 @@
     <string name="done_restart">モデムを再起動しました</string>
     <string name="done_restarted">モデムが再起動し、応答しています。SIMの電波を確認してください。</string>
     <string name="done_restart_phone">反映するには端末を再起動してください。</string>
+    <string name="done_crashed">再起動後、モデムが自分で%1$d回クラッシュし、その後安定しました。繰り返す場合は、書き込んだ組み合わせが原因の可能性があります。純正の内容を書き込んでください。</string>
     <string name="done_not_synced">ファイルの保存がモデムから確認できませんでした。再起動後に変更が消えていたら、もう一度書き込んでください。</string>
     <string name="fail_no_su">root権限を使えません</string>
     <string name="fail_root_denied">root権限が許可されていません</string>
@@ -174,6 +175,18 @@
     <string name="subband_check_blocked">ここで止まります：</string>
     <string name="subband_check_saved">レポートの保存先：%1$s</string>
     <string name="subband_check_copy">レポートをコピー</string>
+    <string name="done_channels">チャネルリストを書き込みました</string>
+    <string name="ask_channels">チャネルリストを書き込みますか？</string>
+    <string name="upper_title">B28の上半分（28B）</string>
+    <string name="upper_note">中国版OnePlus 13での実測では、B28の上半分（28B）は受信できても送信できません。下半分（28A）は送受信とも正常で、ここでは変更しません。28Bのチャネルに在圏すると、アンテナ表示は出るのに圏外と同じ状態になります。ほかの中国版機種は未測定のため、同じ扱いにしています。そのため、ここでは28Bをセカンダリキャリアとしてのみ使い、アップロードは別のバンドに任せ、下のチャネルには在圏しないようモデムに指示します。このアンテナパスにはRFキャリブレーションが必要です。このアプリが端末自身のNVバックアップから作成し、KernelSUモジュールが起動のたびにモデムへ渡します。パーティションは変更しません。</string>
+    <string name="upper_channels">セカンダリキャリアとしてのみ使うEARFCN</string>
+    <string name="upper_more">両方のSIMスロットに同じリストを書き込むため、SIMを入れ替えても書き直す必要はありません。通信事業者がB28の上半分にほかのチャネルも持つ場合は、追加してください。追加しないと、在圏しても通信できないことがあります。</string>
+    <string name="upper_wrong">%1$d～%2$dのEARFCNをカンマ区切りで、%3$d個まで入力してください。</string>
+    <string name="upper_needed">続けるには、通信事業者がB28の上半分に持つチャネルを1つ以上入力してください。</string>
+    <string name="upper_differs">上のチャネルはまだモデムに書き込まれていません。書き込むまでは、在圏しても通信できないことがあります。</string>
+    <string name="upper_write">チャネルリストを書き込む</string>
+    <string name="option_upper">28Bをセカンダリキャリアとしてのみ使う</string>
+    <string name="option_upper_note">切り替えたら組み合わせを探し直してください。書き込むときにチャネルリストも書き込みます。通信事業者がほかのバンドに追加したときだけ使われます。</string>
     <string name="more_cards_title">ほかの端末のカード</string>
     <string name="more_cards_note">ほかの端末のカードは、EN-DCとNR-CAの組み合わせだけを、この端末のカードの後に、「すべて」のビルドでのみ追加します。LTE CAは引き続きこの端末のカードだけから取ります。経路はこの端末の経路に置き換え、ほかのカードと同じように検査しますが、もとは別のハードウェア向けのものです。</string>
     <string name="more_cards_built_in">アプリに内蔵：%1$s、%2$d枚。</string>

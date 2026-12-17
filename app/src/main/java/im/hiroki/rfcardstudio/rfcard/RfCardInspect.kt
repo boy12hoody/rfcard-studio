@@ -81,7 +81,7 @@ object RfCardInspect {
 enum class LeftOut(private val pattern: Regex) {
     NO_PATH(Regex("""^(B|n)\d+ sig_path \d+ has no base counterpart$""")),
     NEVER_PAIRED(Regex("""^(.*: )?\d+ (mid/high-band )?sig_path pairs the base card never routes together$""")),
-    SHARED(Regex("""^every choice repeats a sig_path(,| or) an LNA input( or a receiver)? between two bands$|repeat a sig_path$|hold one receiver$|share a receive chain$|share an LNA input$|set an antenna switch two ways$|share a PLL but not its receivers$|contiguous carriers share receivers$""")),
+    SHARED(Regex("""^every choice repeats a sig_path(,| or) an LNA input( or a receiver)? between two bands$|repeat a sig_path$|hold one receiver$|share a receive chain$|share an LNA input$|set an antenna switch two ways$|share a PLL but not its receivers$|contiguous carriers share receivers$|transmit on one device$|holds a receiver the base card does not have$""")),
     PATH_SET(Regex("""are not a set the base card uses$|resource has \d+ receive paths for \d+ layers$""")),
     NO_ROUTE(Regex("""^(no_match|multiple|ul_ca_unclear|unsupported_mimo|unsupported_class) |^(no|\d+) donor rows match$|^no donor route row serves it$""")),
     NOT_BUILT(Regex("""^NR DL class .* is not built$|^a band group has no DL|SUL RX/TX bitmap$|contiguous carriers have no resource list$|has no contiguous resource list$""")),

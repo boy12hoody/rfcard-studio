@@ -5,6 +5,7 @@ import android.os.Build
 import im.hiroki.rfcardstudio.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import im.hiroki.rfcardstudio.modem.Chip
+import im.hiroki.rfcardstudio.modem.ModemCrashes
 import im.hiroki.rfcardstudio.modem.ModemHelper
 import im.hiroki.rfcardstudio.modem.ModemRestart
 import im.hiroki.rfcardstudio.modem.PartitionBackups
@@ -15,6 +16,7 @@ import im.hiroki.rfcardstudio.nvbk.BandRange
 import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.nvbk.OemNvbk
 import im.hiroki.rfcardstudio.nvbk.SubbandCheck
+import im.hiroki.rfcardstudio.nvbk.UpperB28
 import im.hiroki.rfcardstudio.rfcard.FiveGPack
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardGenerator
@@ -63,6 +65,11 @@ class Subband(
     val hardware: String? = null,
     /** What the modem's settings limit B28 to ([BandRange]); it searches nothing above. Null when they do not. */
     val limit: BandRange.Entry? = null,
+    /**
+     * The phone's China hardware receives band 28's upper half but cannot transmit there ([PhoneHardware.china]): the
+     * sub-bands come as a secondary carrier only, with that half's channels kept from being the main one ([UpperB28]).
+     */
+    val secondaryOnly: Boolean = false,
 ) {
     val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
 }
@@ -130,10 +137,13 @@ data class MoreCards(
 )
 
 sealed interface Notice {
-    /** Done; [restarted] false: it takes effect once the phone restarts. [synced] false: flash not confirmed. */
-    class Done(val what: What, val restarted: Boolean, val synced: Boolean) : Notice
+    /**
+     * Done; [restarted] false: it takes effect once the phone restarts. [synced] false: flash not confirmed. [crashes]:
+     * why the modem crashed by itself after the restart, before it stayed up.
+     */
+    class Done(val what: What, val restarted: Boolean, val synced: Boolean, val crashes: List<String> = emptyList()) : Notice
     class Failed(val kind: StudioError.Kind?, val detail: String) : Notice
-    enum class What { MODIFIED, STOCK, REMOVED, RESTARTED, SUBBAND_INSTALLED, SUBBAND_REMOVED }
+    enum class What { MODIFIED, STOCK, REMOVED, RESTARTED, SUBBAND_INSTALLED, SUBBAND_REMOVED, CHANNELS }
 }
 
 /**
@@ -174,6 +184,8 @@ data class UiState(
     /** The last read-only sub-band check on this phone. */
     val subbandCheck: SubbandCheckDone? = null,
     val moreCards: MoreCards? = null,
+    /** The upper B28 channels; null where [Subband.secondaryOnly] does not hold. */
+    val channels: UpperB28.Channels? = null,
 )
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -181,6 +193,23 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     /** The switches as last set, so the app opens with them: a build is compared to the phone's with them. */
     private val saved = app.getSharedPreferences("options", android.content.Context.MODE_PRIVATE)
     private val current = MutableStateFlow(UiState(step = null, options = savedOptions()))
+
+    /**
+     * The channels typed in, else those in the modem, else what is known for the SIMs' countries. The operator
+     * properties are empty while the modem restarts, so what was found once is kept.
+     */
+    private fun wantedChannels(files: Map<Int, ByteArray?>): List<Int> {
+        saved.getString(CHANNELS, null)?.let(UpperB28::parse)?.let { return it }
+        val found = (UpperB28.channels(emptyList(), files).inPlace.values.flatten() + UpperB28.known(PhoneHardware.property("gsm.sim.operator.numeric"))).distinct().sorted()
+        return found.ifEmpty { current.value.channels?.wanted.orEmpty() }
+    }
+
+    /** Keeps [channels] as the ones to stay off. Written with [writeChannels], or with a pair that has the sub-bands. */
+    fun nameChannels(channels: List<Int>) {
+        if (current.value.step != null) return
+        saved.edit().putString(CHANNELS, UpperB28.text(channels)).apply()
+        current.update { it.copy(channels = it.channels?.copy(wanted = channels)) }
+    }
 
     private fun savedOptions() = Options().let { d ->
         Options(
@@ -256,7 +285,25 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         if (failure is StudioError) Notice.Failed(failure.kind, failure.detail)
         else Notice.Failed(null, failure.message ?: failure.javaClass.simpleName)
 
-    fun check() = run(Step.CHECKING) { look() }
+    fun check() = run(Step.CHECKING) { lookPatiently() }
+
+    /**
+     * [look], again after a pause where the modem gave no answer because it has just crashed or come back ([restarted]).
+     * If it still gives none, the error says why it crashed.
+     */
+    private fun lookPatiently(restarted: Boolean = false) {
+        for (left in 4 downTo 0) {
+            try {
+                return look()
+            } catch (failure: StudioError) {
+                if (failure.kind != StudioError.Kind.NO_ANSWER && failure.kind != StudioError.Kind.NO_MODEM) throw failure
+                val crash = ModemCrashes.recent()
+                if (crash == null && !restarted) throw failure
+                if (left == 0) throw StudioError(failure.kind, crash?.reason ?: failure.detail, failure)
+                Thread.sleep(4_000)
+            }
+        }
+    }
 
     private fun look() {
         val backup = backups.newest()
@@ -301,9 +348,30 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             else -> null
         }
         val more = findMoreCards(cards.keys, stockRes).first
+        val channels = if (subband?.secondaryOnly == true) readChannels().let { UpperB28.channels(wantedChannels(it), it) } else null
         current.update {
-            it.copy(phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options, moreCards = more)
+            it.copy(channels = channels, phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options, moreCards = more)
         }
+    }
+
+    private fun readChannels(): Map<Int, ByteArray?> = ModemHelper.open(app).use { helper -> UpperB28.SLOTS.associateWith { helper.read(UpperB28.path(it)) } }
+
+    /**
+     * Puts the named channels in the lists of both SIM slots and reads them back; with [clear] takes them out. The modem reads them when it starts. Returns whether anything changed.
+     */
+    private fun putChannels(helper: ModemHelper, clear: Boolean = false): Boolean {
+        val wanted = if (clear) emptyList() else current.value.channels?.wanted ?: return false
+        var changed = false
+        for (slot in UpperB28.SLOTS) {
+            val path = UpperB28.path(slot)
+            val now = helper.read(path)
+            val next = UpperB28.merge(now, wanted)
+            if (now contentEquals next) continue
+            if (next == null) helper.delete(path) else helper.write(path, next)
+            if (!(helper.read(path) contentEquals next)) throw StudioError(StudioError.Kind.SUBBAND, "$path reads back different")
+            changed = true
+        }
+        return changed
     }
 
     /** Built once per card: reading and trying every card takes a few seconds. */
@@ -332,7 +400,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } } to
                 BandRange.limit(helper.read(BandRange.PATH))
         }
-        return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source), verified, hardware, limit)
+        return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source), verified, hardware, limit, PhoneHardware.china(hardware))
     }
 
     /**
@@ -481,6 +549,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             if (subBands) {
                 look()
                 if (current.value.phone?.subband?.active != true) throw StudioError(StudioError.Kind.SUBBAND, "the calibration for the sub-band paths is not in place")
+                requireChannels()
             }
             if (backupFirst) {
                 val backup = backups.make()
@@ -488,6 +557,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
                 at(Step.WRITING)
             }
             val synced = ModemHelper.open(app).use { helper ->
+                if (subBands) putChannels(helper)
                 try {
                     override(helper).write(phone.card, res, cmn)
                 } catch (failure: RfCardOverride.Failed) {
@@ -500,6 +570,27 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
                 helper.commit()
             }
             finish(phone, what, synced)
+        }
+    }
+
+    /** On hardware that cannot transmit in B28's upper half, nothing opens it before a channel there is named. */
+    private fun requireChannels() {
+        val state = current.value
+        if (state.phone?.subband?.secondaryOnly == true && state.channels?.wanted.isNullOrEmpty()) {
+            throw StudioError(StudioError.Kind.SUBBAND, "no B28 channel is named to be kept as a secondary carrier only")
+        }
+    }
+
+    /** Writes the named channels alone and restarts the modem, for a phone that has the calibration already. */
+    fun writeChannels() {
+        val phone = current.value.phone ?: return
+        run(Step.WRITING) {
+            look()
+            val synced = ModemHelper.open(app).use { helper ->
+                putChannels(helper)
+                helper.commit()
+            }
+            finish(phone, Notice.What.CHANNELS, synced)
         }
     }
 
@@ -523,14 +614,15 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Restarts the modem where the kernel restarts it alone, then reads the state again. */
     private fun finish(phone: Phone, what: Notice.What, synced: Boolean) {
         current.update { it.copy(restartDue = true) }
+        var crashes = emptyList<String>()
         if (phone.restartsModem) {
             at(Step.RESTARTING)
-            ModemRestart.run(app)
+            crashes = ModemRestart.run(app)
             current.update { it.copy(restartDue = false) }
         }
         at(Step.CHECKING)
-        look()
-        current.update { it.copy(choice = null, preview = null, notice = Notice.Done(what, phone.restartsModem, synced)) }
+        lookPatiently(restarted = phone.restartsModem)
+        current.update { it.copy(choice = null, preview = null, notice = Notice.Done(what, phone.restartsModem, synced, crashes)) }
     }
 
     /**
@@ -594,6 +686,9 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
                 saveCheck(report, phone.card)
                 refuse(report.blockers.joinToString("\n").ifEmpty { report.verdict.name })
             }
+            // Before the module, which takes the limit on B28 away when the phone restarts.
+            requireChannels()
+            if (phone.subband?.secondaryOnly == true) ModemHelper.open(app).use { helper -> if (putChannels(helper)) helper.commit() }
             try {
                 NvbkModule.install(app, NvbkModule.zip(app, dynamic, static, plan, source.donor, source.cmn.twins))
             } catch (refused: IllegalStateException) {
@@ -618,6 +713,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             } catch (refused: IllegalStateException) {
                 throw StudioError(StudioError.Kind.SUBBAND, refused.message.orEmpty(), refused)
             }
+            // The limit on B28 comes back with the same restart, so the list is not needed after it.
+            if (phone.subband?.secondaryOnly == true) ModemHelper.open(app).use { helper -> if (putChannels(helper, clear = true)) helper.commit() }
             current.update { it.copy(rebootDue = true) }
             look()
             current.update { it.copy(notice = Notice.Done(Notice.What.SUBBAND_REMOVED, false, true)) }
@@ -637,6 +734,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     })
 
     private companion object {
+        /** The preference with the upper B28 channels typed in. */
+        const val CHANNELS = "upper_b28"
         val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

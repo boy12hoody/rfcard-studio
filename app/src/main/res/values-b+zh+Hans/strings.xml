@@ -97,6 +97,7 @@
     <string name="done_restart">基带已重启</string>
     <string name="done_restarted">基带已重启并恢复响应，请确认 SIM 卡有信号。</string>
     <string name="done_restart_phone">请重启手机，更改才会生效。</string>
+    <string name="done_crashed">重启后，基带自己又崩溃了 %1$d 次，之后恢复稳定。如果一直发生，可能是写入的组合造成的，请写入原厂内容。</string>
     <string name="done_not_synced">基带没有确认文件已保存。重启后如果更改不见了，请再写入一次。</string>
     <string name="fail_no_su">这个 App 还拿不到 root</string>
     <string name="fail_root_denied">没有获得 root 权限</string>
@@ -174,6 +175,18 @@
     <string name="subband_check_blocked">卡在这里：</string>
     <string name="subband_check_saved">报告已保存到 %1$s</string>
     <string name="subband_check_copy">复制报告</string>
+    <string name="done_channels">已写入频点列表</string>
+    <string name="ask_channels">要写入频点列表吗？</string>
+    <string name="upper_title">B28 上半段（28B）</string>
+    <string name="upper_note">国行一加 13 实测，28B 能收不能发；下半段的 28A 收发都正常，这里不会动到它。手机如果停在 28B 的频点上，会有信号格却没有服务。其他国行机型还没有测过，先按同样方式处理。所以这里只把 28B 当辅助载波，上传交给别的频段，并让基带不要停在下面这些频点上。它的天线路径需要 RF 校准：本应用用手机自己的 NV 备份生成，再由 KernelSU 模块在每次开机时交给基带。不会修改任何分区。</string>
+    <string name="upper_channels">只当辅助载波的频点（EARFCN）</string>
+    <string name="upper_more">两个卡槽都会写入这份列表，换 SIM 卡也不用重写。如果你的运营商在 B28 上半段还有别的频点，请一起填入，否则手机可能停在上面却没有服务。</string>
+    <string name="upper_wrong">请填写 %1$d 到 %2$d 的 EARFCN，用逗号分开，最多 %3$d 个。</string>
+    <string name="upper_needed">至少要填写一个运营商在 B28 上半段的频点才能继续。</string>
+    <string name="upper_differs">上面的频点还没有写进基带。写入之前，手机可能停在这些频点上却没有服务。</string>
+    <string name="upper_write">写入频点列表</string>
+    <string name="option_upper">28B 只当辅助载波</string>
+    <string name="option_upper_note">切换后请重新查找组合，写入时会一并写入频点列表。运营商把它加到其他频段上时才会用到。</string>
     <string name="more_cards_title">其他手机的卡片</string>
     <string name="more_cards_note">其他手机的卡片只加 EN-DC 和 NR-CA 组合，排在这台手机自己的卡片后面，只用于“全部合并”；LTE CA 仍然只取自这台手机的卡片。它们的路径会换成这台手机的路径，检查方式和其他卡片相同，但原本是为别的硬件设计的。</string>
     <string name="more_cards_built_in">App 内置：%1$s，%2$d 张。</string>

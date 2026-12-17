@@ -63,7 +63,7 @@ import im.hiroki.rfcardstudio.rfcard.LeftOut
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** What a confirmed dialog does. */
-internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART, REBOOT }
+internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART, REBOOT, CHANNELS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -106,6 +106,7 @@ fun StudioScreen(model: StudioViewModel) {
                 Ask.REMOVE -> model.remove()
                 Ask.RESTART -> model.restart()
                 Ask.REBOOT -> model.rebootPhone()
+                Ask.CHANNELS -> model.writeChannels()
             }
         }
     }
@@ -251,6 +252,10 @@ internal fun NoticeCard(notice: Notice, onClose: () -> Unit, modifier: Modifier 
                     Text(stringResource(doneText(notice.what)), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(if (notice.restarted) R.string.done_restarted else R.string.done_restart_phone), style = MaterialTheme.typography.bodyMedium)
                     if (!notice.synced) Text(stringResource(R.string.done_not_synced), style = MaterialTheme.typography.bodyMedium)
+                    if (notice.crashes.isNotEmpty()) {
+                        Text(stringResource(R.string.done_crashed, notice.crashes.size), style = MaterialTheme.typography.bodyMedium)
+                        SelectionContainer { Text(notice.crashes.distinctBy { it.substringBefore(' ') }.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                    }
                 }
                 is Notice.Failed -> {
                     Text(stringResource(failureText(notice.kind)), style = MaterialTheme.typography.titleMedium)
@@ -288,6 +293,7 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                         Ask.REMOVE -> R.string.ask_remove
                         Ask.RESTART -> R.string.ask_restart
                         Ask.REBOOT -> R.string.ask_reboot
+                        Ask.CHANNELS -> R.string.ask_channels
                     },
                 ),
             )
@@ -320,7 +326,7 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                 Text(
                     stringResource(
                         when (what) {
-                            Ask.MODIFIED, Ask.STOCK -> R.string.confirm_write
+                            Ask.MODIFIED, Ask.STOCK, Ask.CHANNELS -> R.string.confirm_write
                             Ask.REMOVE -> R.string.confirm_remove
                             Ask.RESTART -> R.string.confirm_restart
                             Ask.REBOOT -> R.string.confirm_reboot

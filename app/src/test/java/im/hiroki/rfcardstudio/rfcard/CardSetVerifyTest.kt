@@ -80,12 +80,12 @@ class CardSetVerifyTest {
                 .takeIf { it.isNotEmpty() }?.let { "NR-CA step failed: $it" }
 
     /** The rows of an accepted build that break the receiver rules, as a failure note ([receiverClashes]). */
-    private fun receiverProblem(baseRaw: ByteArray, result: RfCardGenerator.Result): String? =
+    private fun receiverProblem(baseRaw: ByteArray, baseCmn: ByteArray, phoneCards: Set<Int>, result: RfCardGenerator.Result): String? =
         // A stock card's own quirks (a contiguous class D component without a 5.66 on SM8975) do not count; rows move
         // when others are inserted, so they are told apart by table and content, not by row index.
-        receiverClashes(baseRaw, result.raw!!).let { built ->
+        receiverClashes(baseRaw, result.raw!!, baseCmn, phoneCards).let { built ->
             fun key(line: String) = line.substringBefore('/') + line.substringAfter(':')
-            val stock = receiverClashes(baseRaw, baseRaw).map(::key).toSet()
+            val stock = receiverClashes(baseRaw, baseRaw, baseCmn, phoneCards).map(::key).toSet()
             built.filter { key(it) !in stock }
         }
             .takeIf { it.isNotEmpty() }
@@ -155,6 +155,8 @@ class CardSetVerifyTest {
         val out = File(System.getenv("RFCARD_VERIFY_OUT").orEmpty().ifEmpty { "build/cardset-verify" }).apply { mkdirs() }
 
         val baseRaws = bases.associateWith { readCard(cards.getValue(it)).raw }
+        val phoneCards = cards.values.flatMapTo(HashSet()) { receiversOf(readCard(it).raw) }
+        val baseCmns = bases.associateWith { cardCmn(readCard(cards.getValue(it))) }
         val started = System.nanoTime()
         val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
         try {
@@ -165,7 +167,7 @@ class CardSetVerifyTest {
                         try {
                             val result = generate(cards.getValue(base), listOf(donor to cards.getValue(donor)))
                             when {
-                                result.accepted -> (endcProblem(result) ?: receiverProblem(baseRaws.getValue(base), result))
+                                result.accepted -> (endcProblem(result) ?: receiverProblem(baseRaws.getValue(base), baseCmns.getValue(base), phoneCards, result))
                                     ?.let { row(base, donor, "FAIL", result, it) }
                                     ?: row(base, donor, "accepted", result, "")
                                 result.rejections.firstOrNull() == "nothing to build" -> row(base, donor, "nothing", null, "")
@@ -196,7 +198,7 @@ class CardSetVerifyTest {
                             val note = when {
                                 !result.accepted -> result.rejections.joinToString("; ")
                                 endcProblem(result) != null -> endcProblem(result)!!
-                                receiverProblem(baseRaws.getValue(base), result) != null -> receiverProblem(baseRaws.getValue(base), result)!!
+                                receiverProblem(baseRaws.getValue(base), baseCmns.getValue(base), phoneCards, result) != null -> receiverProblem(baseRaws.getValue(base), baseCmns.getValue(base), phoneCards, result)!!
                                 s!!.lteAfter < best.lteAfter -> "merged LTE ${s.lteAfter} < best single ${best.lteAfter}"
                                 (s.endc?.endcAfter ?: 0) < (best.endc?.endcAfter ?: 0) -> "merged EN-DC ${s.endc?.endcAfter} < best single ${best.endc?.endcAfter}"
                                 (s.nrca?.nrcaAfter ?: 0) < (best.nrca?.nrcaAfter ?: 0) -> "merged NR-CA ${s.nrca?.nrcaAfter} < best single ${best.nrca?.nrcaAfter}"
@@ -220,7 +222,7 @@ class CardSetVerifyTest {
                                 !result.accepted -> result.rejections.joinToString("; ")
                                 p == null || without.raw == null -> "no build without more cards to compare"
                                 endcProblem(result) != null -> endcProblem(result)!!
-                                receiverProblem(baseRaws.getValue(base), result) != null -> receiverProblem(baseRaws.getValue(base), result)!!
+                                receiverProblem(baseRaws.getValue(base), baseCmns.getValue(base), phoneCards, result) != null -> receiverProblem(baseRaws.getValue(base), baseCmns.getValue(base), phoneCards, result)!!
                                 rrcRecords(result.raw!!) != rrcRecords(without.raw!!) -> "LTE records differ from the build without more cards"
                                 (s!!.endc?.endcAfter ?: 0) < (p.endc?.endcAfter ?: 0) -> "EN-DC ${s.endc?.endcAfter} < ${p.endc?.endcAfter} without more cards"
                                 (s.nrca?.nrcaAfter ?: 0) < (p.nrca?.nrcaAfter ?: 0) -> "NR-CA ${s.nrca?.nrcaAfter} < ${p.nrca?.nrcaAfter} without more cards"

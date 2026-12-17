@@ -122,7 +122,7 @@ class RfCardNrcaTest {
         val baseRaw = readCard(base()).raw
         for (donors in listOf(listOf("0850"), mergeOrder)) {
             val raw = build(donors).raw!!
-            assertEquals(emptyList<String>(), receiverClashes(baseRaw, raw))
+            assertEquals(emptyList<String>(), receiverClashes(baseRaw, raw, cardCmn(readCard(base()))))
             assertNull(nrcaProblem(baseRaw, raw))
         }
     }

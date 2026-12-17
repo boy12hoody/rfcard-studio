@@ -117,7 +117,7 @@ With every switch on, on the OnePlus 13 (card 0542: 132 LTE, 64 EN-DC):
 | Donor | LTE CA | EN-DC |
 |---|---|---|
 | 0850 alone | 578 | 287 |
-| All (36 of the 42 other cards, 0850 first) | 783 | 500 |
+| All (36 of the 42 other cards, 0850 first) | 783 | 500 (434 from 1.4.2) |
 | All, twelve combos and Taiwan EN-DC | 184 | 223 |
 
 Up to 1.2.3 a build could give two bands one receiver (below); the twelve-combo build that ran on the phone up to
@@ -236,3 +236,41 @@ build with `legacy_lte_ca.py merge --all-missing --lower-mimo`: 93 of 444 are by
 351 are refused by the Python tool, which raises on a class B, 8-antenna component (EU donors) where the app skips that
 record. The targeted build of 511 from 516 (7A-3A-1A, 28A-3A; 84 → 93 LTE CA, bg_infos 205 → 206) is the Python tool's
 byte for byte (`RfCardLegacyTest`).
+
+## One transmit device for each band, and only the phone's receivers (1.4.2)
+
+Two kinds of EN-DC row that the checks above let through crashed the OnePlus 13's modem each time Chunghwa Telecom added
+n78 to them (traced on 2026-12-17, five crashes of five):
+
+- **7A-7A-3A-3A + n78A with B3 as PCell:** B3 transmitted on path 46 and n78 on 141, both on transmit device 12
+  (`rf_nr5g_scout_cfg.c:1287`, slot already taken). The device can be read from the cmn: a transmit path's chain names an
+  envelope tracker, and the tracker's output number is the device (0: 12, 1: 13 on 0542). Two bands with UL must not share
+  one, unless the phone card's own rows pair those same paths. 0542 has no such row; on other cards some 6 % of the rows
+  with two ULs do.
+- **8A-7A-3A-3A + n78A:** n78 came from the other phone's card with receivers on a fourth PLL (`A9 / 66`). The OnePlus 13
+  has three (`rfdevice_trx_path_alloc.cpp:3945`). A row may use only receivers the phone card's own resources name.
+
+A row that breaks either rule is tried again with the card's own resources, as above, and left out if none fits. 0542: 509 →
+434 EN-DC, with the other phone's cards 656 → 530. Of the 656, 148 broke a rule; none of them is a combo the card shipped with.
+
+After a restart the app now waits until the modem has stayed up for 16 s. If it crashed by itself meanwhile, the app says how
+often and why, from the kernel's log.
+
+## B28's upper half on China hardware: a secondary carrier only (1.4.2)
+
+On the China OnePlus 13 (card 0542 with 0543's split), B28's upper half receives on one antenna and cannot transmit: 86
+random accesses on Taiwan Mobile's 9560 had no answer, and the phone showed signal bars without service. The same channel
+carries data as a secondary carrier under B1 or B3, and the lower half (28A) does both as before (measured 2026-12-17; qcom-rfcard-efs-override `docs/findings.md`).
+
+So on China hardware (by `ro.boot.prjname`) the sub-band switch is replaced by «Use 28B as a secondary carrier
+only». It builds the same split, and writes the channels named above it to the modem's
+`/nv/item_files/modem/lte/rrc/efs/blacklist_freq_list` and `..._Subscription01` (32-bit EARFCNs, no header; read when the
+modem starts). Cell selection then passes over them; secondary carriers are not affected.
+
+- Both SIM slots get one list: no operator can be transmitted to there, so nothing has to be redone when a SIM changes.
+- With a SIM from Taiwan, 9560 is filled in. Anywhere else the user enters the operator's channels (9375-9659).
+- The list is written before the calibration module is installed, because the module also takes the 28A-only limit out, and
+  is taken out when the module is removed, when the limit comes back.
+- Entries for other channels in those files are kept.
+- Only the OnePlus 13 was measured. The other China models in `PhoneHardware` are treated alike, untested.
+- Not tested: idle reselection and a handover ordered by the network to a listed channel.

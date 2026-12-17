@@ -98,6 +98,7 @@
     <string name="done_restart">Modem restarted</string>
     <string name="done_restarted">The modem restarted and answers again. Check that your SIMs have signal.</string>
     <string name="done_restart_phone">Restart the phone for it to take effect.</string>
+    <string name="done_crashed">The modem crashed by itself after the restart (times: %1$d) and then stayed up. If this keeps happening, the combos written may be the cause: write the original contents.</string>
     <string name="done_not_synced">The modem did not confirm that it saved the files. If the change is gone after a restart, write again.</string>
     <string name="fail_no_su">No root access</string>
     <string name="fail_root_denied">Root access was not granted</string>
@@ -176,6 +177,18 @@
     <string name="subband_check_blocked">It stops here:</string>
     <string name="subband_check_saved">Report saved to %1$s</string>
     <string name="subband_check_copy">Copy the report</string>
+    <string name="done_channels">Channel list written</string>
+    <string name="ask_channels">Write the channel list?</string>
+    <string name="upper_title">B28 upper half (28B)</string>
+    <string name="upper_note">Measured on the China OnePlus 13, the upper half of B28 (28B) receives but cannot transmit, while the lower half (28A) does both as before and is not touched here. A phone that settles on a 28B channel shows signal bars and has no service. Other China models have not been measured and are treated the same. So here 28B is only a secondary carrier, with uploads on another band, and the modem is told not to settle on the channels below. The antenna paths for it need RF calibration: this app builds it from the phone\'s own NV backups, and a KernelSU module gives it to the modem at every start. No partition is changed.</string>
+    <string name="upper_channels">EARFCNs to use as a secondary carrier only</string>
+    <string name="upper_more">Both SIM slots get this list, so it holds when you change SIMs. If your operator has other channels in the upper half of B28, add them, or the phone may settle on one and have no service.</string>
+    <string name="upper_wrong">Enter EARFCNs from %1$d to %2$d, separated by commas, %3$d at most.</string>
+    <string name="upper_needed">Enter at least one channel of your operator in the upper half of B28 to go on.</string>
+    <string name="upper_differs">The channels above are not in the modem yet. Until they are written, the phone may settle on them and have no service.</string>
+    <string name="upper_write">Write the channel list</string>
+    <string name="option_upper">Use 28B as a secondary carrier only</string>
+    <string name="option_upper_note">Find combos again after switching this; writing them writes the channel list as well. It is used only when the operator adds it to another band.</string>
     <string name="more_cards_title">Cards from another phone</string>
     <string name="more_cards_note">Another phone\'s cards add EN-DC and NR-CA combos only, after this phone\'s own cards, in the “All” build; LTE CA still comes from this phone\'s cards alone. Their routes are translated to this phone\'s paths and checked like any other card\'s, but they were laid out for other hardware.</string>
     <string name="more_cards_built_in">In the app: %1$s, %2$d cards.</string>

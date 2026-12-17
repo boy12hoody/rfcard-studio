@@ -97,6 +97,7 @@
     <string name="done_restart">數據機已重新啟動</string>
     <string name="done_restarted">數據機已重新啟動並恢復回應，請確認 SIM 卡有訊號。</string>
     <string name="done_restart_phone">請重新啟動手機，變更才會生效。</string>
+    <string name="done_crashed">重新啟動後，數據機自己又當掉 %1$d 次，之後恢復穩定。如果一直發生，可能是寫入的組合造成的，請寫入原廠內容。</string>
     <string name="done_not_synced">數據機沒有確認檔案已存妥。重新啟動後如果變更不見了，請再寫入一次。</string>
     <string name="fail_no_su">這個 App 還拿不到 root</string>
     <string name="fail_root_denied">沒有取得 root 權限</string>
@@ -174,6 +175,18 @@
     <string name="subband_check_blocked">卡在這裡：</string>
     <string name="subband_check_saved">報告存在 %1$s</string>
     <string name="subband_check_copy">複製報告</string>
+    <string name="done_channels">已寫入頻點清單</string>
+    <string name="ask_channels">要寫入頻點清單嗎？</string>
+    <string name="upper_title">B28 上半段（28B）</string>
+    <string name="upper_note">國行一加 13 實測，28B 收得到、發不出去；下半段的 28A 收發都正常，這裡不會動到它。手機如果停在 28B 的頻點上，會有訊號格卻沒有服務。其他國行機型還沒測過，先比照處理。所以這裡只把 28B 當輔助載波，上傳交給別的頻段，並讓數據機不要停在下面這些頻點上。它的天線路徑需要 RF 校正：這個 App 用手機自己的 NV 備份產生，再由 KernelSU 模組在每次開機時交給數據機。不會修改任何分割區。</string>
+    <string name="upper_channels">只當輔助載波的頻點（EARFCN）</string>
+    <string name="upper_more">兩個卡槽都會寫入這份清單，換 SIM 卡也不用重寫。如果你的電信商在 B28 上半段還有別的頻點，請一起填入，否則手機可能停在上面卻沒有服務。</string>
+    <string name="upper_wrong">請填 %1$d 到 %2$d 的 EARFCN，用逗號分開，最多 %3$d 個。</string>
+    <string name="upper_needed">至少要填一個電信商在 B28 上半段的頻點才能繼續。</string>
+    <string name="upper_differs">上面的頻點還沒寫進數據機。寫入之前，手機可能停在這些頻點上卻沒有服務。</string>
+    <string name="upper_write">寫入頻點清單</string>
+    <string name="option_upper">28B 只當輔助載波</string>
+    <string name="option_upper_note">切換後請重新尋找組合，寫入時會一併寫入頻點清單。電信商把它加到其他頻段上時才會用到。</string>
     <string name="more_cards_title">其他手機的卡片</string>
     <string name="more_cards_note">其他手機的卡片只加 EN-DC 和 NR-CA 組合，排在這支手機自己的卡片後面，只用在「全部合併」；LTE CA 仍然只取自這支手機的卡片。它們的路徑會換成這支手機的路徑，檢查方式和其他卡片相同，但原本是為別的硬體設計的。</string>
     <string name="more_cards_built_in">App 內建：%1$s，%2$d 張。</string>

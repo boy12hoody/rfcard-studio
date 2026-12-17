@@ -13,6 +13,7 @@ internal fun doneText(what: Notice.What): Int = when (what) {
     Notice.What.RESTARTED -> R.string.done_restart
     Notice.What.SUBBAND_INSTALLED -> R.string.done_subband_installed
     Notice.What.SUBBAND_REMOVED -> R.string.done_subband_removed
+    Notice.What.CHANNELS -> R.string.done_channels
 }
 
 internal fun failureText(kind: Kind?): Int = when (kind) {

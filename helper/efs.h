@@ -6,7 +6,7 @@
 /* EFS2 commands, numbered as phone modems number them. */
 enum { EFS_OPEN = 2, EFS_CLOSE = 3, EFS_READ = 4, EFS_WRITE = 5, EFS_UNLINK = 8, EFS_STAT = 15, EFS_SYNC = 48, EFS_SYNC_STATUS = 49 };
 
-#define EFS_PATH 64
+#define EFS_PATH 80
 #define EFS_CHUNK 512                   /* of one READ or WRITE packet */
 #define EFS_NO_ANSWER (-1)
 #define EFS_ENOENT 2

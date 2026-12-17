@@ -14,10 +14,12 @@
  *   mode low | online   -> ok
  * A failure answers "err <errno or 0> <what failed>".
  *
- * Only files under /rfc/, the RF calibration files /nv/item_files/rfnv/000NNNNN and the LTE band limits
- * (/nv/item_files/modem/lte/ML1/update_band_range) can be read, and only an RF card's
- * pair (/rfc/NNNN_0_res.dat, /rfc/NNNN_0_cmn.dat) can be written or deleted: the modem's NV items, IMEI and calibration
- * cannot be changed whatever the app asks. The calibration is read to tell which variant of the NV backup the modem
+ * Only files under /rfc/, the RF calibration files /nv/item_files/rfnv/000NNNNN, the LTE band limits
+ * (/nv/item_files/modem/lte/ML1/update_band_range) and the LTE channel blacklists
+ * (/nv/item_files/modem/lte/rrc/efs/blacklist_freq_list, one per SIM slot) can be read. Only an RF card's
+ * pair (/rfc/NNNN_0_res.dat, /rfc/NNNN_0_cmn.dat) and those blacklists can be written or deleted, a blacklist only whole
+ * and only as a short list of LTE channels: the modem's other NV items, IMEI and calibration cannot be changed
+ * whatever the app asks. The calibration is read to tell which variant of the NV backup the modem
  * restored (the sub-band twins' calibration comes from the backups, never from writes here).
  *
  * Derived from Efira's efira-diagd (GPL-3.0).
@@ -41,7 +43,7 @@
 #define __system_property_get(name, value) ((value)[0] = 0)
 #endif
 
-#define HELPER_VERSION "3"
+#define HELPER_VERSION "4"
 #define FILE_MAX (1024 * 1024)
 #define LINE_MAX_BYTES (2 * FILE_MAX + 256)
 
@@ -82,8 +84,14 @@ static int rfnv_file(const char *path) {
     return digits[5] == 0;
 }
 
+/* The channels the modem does not camp on, as little-endian 32-bit EARFCNs; the second file is SIM slot 2's. */
+static int blacklist_file(const char *path) {
+    static const char name[] = "/nv/item_files/modem/lte/rrc/efs/blacklist_freq_list";
+    return !strncmp(path, name, sizeof name - 1) && (!path[sizeof name - 1] || !strcmp(path + sizeof name - 1, "_Subscription01"));
+}
+
 static int readable(const char *path) {
-    if (rfnv_file(path) || !strcmp(path, "/nv/item_files/modem/lte/ML1/update_band_range")) return 1;
+    if (rfnv_file(path) || blacklist_file(path) || !strcmp(path, "/nv/item_files/modem/lte/ML1/update_band_range")) return 1;
     return !strncmp(path, "/rfc/", 5) && strlen(path) < EFS_PATH && !strstr(path, "..") && !strstr(path, "//");
 }
 
@@ -91,6 +99,18 @@ static int writable(const char *path) {
     if (strncmp(path, "/rfc/", 5)) return 0;
     for (int i = 5; i < 9; i++) if (path[i] < '0' || path[i] > '9') return 0;
     return !strcmp(path + 9, "_0_res.dat") || !strcmp(path + 9, "_0_cmn.dat");
+}
+
+#define CHANNELS_MAX 16
+#define EARFCN_END 262144
+
+static int channel_list(const unsigned char *data, int n) {
+    if (n % 4 || n > 4 * CHANNELS_MAX) return 0;
+    for (int i = 0; i < n; i += 4) {
+        uint32_t earfcn = data[i] | (uint32_t)data[i + 1] << 8 | (uint32_t)data[i + 2] << 16 | (uint32_t)data[i + 3] << 24;
+        if (earfcn >= EARFCN_END) return 0;
+    }
+    return 1;
 }
 
 /* ── The commands ──────────────────────────────────────────────────────────────────────────────────────────── */
@@ -129,17 +149,19 @@ static void do_read(const char *path) {
 
 static void do_write(const char *path, const char *at, const char *hex) {
     static unsigned char data[FILE_MAX];
-    if (!writable(path)) { fail(13, "not an RF card file"); return; }
+    int blacklist = blacklist_file(path);
+    if (!blacklist && !writable(path)) { fail(13, "not an RF card file"); return; }
     long from = at ? strtol(at, NULL, 10) : -1;
     int n = hex ? from_hex(hex, data, sizeof data) : -1;
     if (from < 0 || from > FILE_MAX || n <= 0) { fail(22, "bad write"); return; }
+    if (blacklist && (from || !channel_list(data, n))) { fail(22, "not a list of channels"); return; }
     int err = efs_write(path, (int)from, data, n);
     if (err) fail(err, "write");
     else fputs("ok\n", out);
 }
 
 static void do_delete(const char *path) {
-    if (!writable(path)) { fail(13, "not an RF card file"); return; }
+    if (!blacklist_file(path) && !writable(path)) { fail(13, "not an RF card file"); return; }
     int err = efs_unlink(path);
     if (err && err != EFS_ENOENT) fail(err, "delete");
     else fputs("ok\n", out);

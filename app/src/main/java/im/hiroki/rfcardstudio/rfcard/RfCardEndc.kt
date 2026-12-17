@@ -402,15 +402,20 @@ object RfCardEndc {
             "x${maxLayers(bgGet(bg, "dl_ant"))}" + if (bgGet(bg, "ul_bw_class") != 0) "u" else ""
     }
 
-    private class CmnPath(val receive: Int?, val lna: Set<Pair<Int, Int>>, val switches: Map<Pair<Int, Int>, Int>)
+    internal class CmnPath(
+        val receive: Int?, val lna: Set<Pair<Int, Int>>, val switches: Map<Pair<Int, Int>, Int>,
+        /** The envelope tracker outputs on a transmit path's chain: one per transmit device ([Translator.trackers]). */
+        val trackers: Set<Pair<Int, Int>>,
+    )
 
     /** sig_path → receive chain byte, LNA inputs and antenna switch states, from a card's cmn (res_endc.py cmn_paths). */
-    private fun cmnPaths(cmnRaw: ByteArray): Map<Int, CmnPath> {
+    internal fun cmnPaths(cmnRaw: ByteArray): Map<Int, CmnPath> {
         val out = HashMap<Int, CmnPath>()
         for ((path, chain) in cmnPathChains(cmnRaw)) {
             var receive: Int? = null
             val lna = HashSet<Pair<Int, Int>>()
             val switches = LinkedHashMap<Pair<Int, Int>, Int>()
+            val trackers = HashSet<Pair<Int, Int>>()
             for (element in protobufFields(chain)) {
                 if (element.number != 2) continue
                 val values = HashMap<Int, Int>()
@@ -428,9 +433,11 @@ object RfCardEndc {
                     lna.add(device to port)
                 } else if (kind == 1 && setting.isNotEmpty()) {
                     switches[device to port] = setting[0].toInt() and 0xFF
+                } else if (kind == 2) {
+                    trackers.add(device to port)
                 }
             }
-            out[path] = CmnPath(receive, lna, switches)
+            out[path] = CmnPath(receive, lna, switches, trackers)
         }
         return out
     }
@@ -457,6 +464,16 @@ object RfCardEndc {
 
         /** Resource pairs that hold a PLL together on two bands of one base row ([resourceReceivers]); empty on every stock card. */
         val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
+
+        /**
+         * The receivers the base card's own resources name. A donor of another chip can name more: myron's n78 on the
+         * fourth PLL (0xA9 / 0x66) made the OnePlus 13's modem crash when the network set it up (2026-12-17,
+         * rfdevice_trx_path_alloc.cpp:3945 get_channel_based_rx_alloc).
+         */
+        private val receivers = (stock.r31 + stock.r61).flatMapTo(HashSet()) { resourceReceivers(it) }
+
+        /** Transmit path sets of two UL components on one device that a stock row has all the same. */
+        private val sharedTx = HashSet<Pair<Set<Int>, Set<Int>>>()
 
         /** The base's own resources by (technology, band, RX count, TX count), sorted as Python sorts tuples ([reassign]). */
         val own = HashMap<List<Int>, List<List<Int>>>()
@@ -557,6 +574,10 @@ object RfCardEndc {
                                         sharedReceivers.add(va to vc)
                                         sharedReceivers.add(vc to va)
                                     }
+                                    if (a.ul && c.ul && trackers(va).any { it in trackers(vc) }) {
+                                        sharedTx.add(txPaths(va).toSet() to txPaths(vc).toSet())
+                                        sharedTx.add(txPaths(vc).toSet() to txPaths(va).toSet())
+                                    }
                                     val sa = switches(rxPaths(va))
                                     val sc = switches(rxPaths(vc))
                                     for (k in sa.keys.intersect(sc.keys)) if (sa[k] != sc[k]) mixedSwitches.add(k)
@@ -574,6 +595,14 @@ object RfCardEndc {
             ownSets.forEach { (key, values) -> own[key] = values.sortedWith(LIST_ORDER) }
             ownContiguousSets.forEach { (key, values) -> ownContiguous[key] = values.sortedWith(ELEMENTS_ORDER) }
         }
+
+        /**
+         * The envelope tracker outputs behind a resource's transmit paths: one per transmit device. On 0542 output 0 is
+         * rfm device 12 (B3's path 46, n78's 141) and output 1 device 13 (B3's 45, B7's 61, B8's 66), as traced on
+         * 2026-12-17. B3 on 46 with n78 on 141 crashed the modem: rf_nr5g_scout_cfg.c:1287 slot already taken, rfm_dev 12.
+         * Stock rows have two UL bands on one output only for a few pairs ([sharedTx]), and never on 0542.
+         */
+        private fun trackers(values: List<Int>): Set<Pair<Int, Int>> = txPaths(values).flatMapTo(HashSet()) { cmn[it]?.trackers ?: emptySet() }
 
         fun switches(paths: List<Int>): Map<Pair<Int, Int>, Int> {
             val out = LinkedHashMap<Pair<Int, Int>, Int>()
@@ -625,6 +654,9 @@ object RfCardEndc {
             if (resourceReceivers(va).any { it in resourceReceivers(vc) } && (va to vc) !in sharedReceivers) {
                 return "$label hold one receiver"
             }
+            if (a.ul && c.ul && trackers(va).any { it in trackers(vc) } && (txPaths(va).toSet() to txPaths(vc).toSet()) !in sharedTx) {
+                return "$label transmit on one device"
+            }
             val ra = rxPaths(va)
             val rc = rxPaths(vc)
             val chainsA = ra.mapNotNull { cmn[it]?.receive }.toSet()
@@ -644,27 +676,36 @@ object RfCardEndc {
             return null
         }
 
-        /** Null when the row of (component, resources per carrier) passes, else why not. */
-        fun check(parts: List<Pair<Comp, List<List<Int>>>>): String? {
-            for ((comp, elements) in parts) {
-                for (i in elements.indices) for (j in i + 1 until elements.size) {
-                    if (resourceReceivers(elements[i]).any { it in resourceReceivers(elements[j]) }) {
-                        return "${tagOf(comp.tech, comp.band)} contiguous carriers share receivers"
-                    }
+        /** Null when a component's resources are right by themselves, else why not. */
+        private fun checkOne(comp: Comp, elements: List<List<Int>>): String? {
+            if (elements.any { values -> resourceReceivers(values).any { it !in receivers } }) {
+                return "${tagOf(comp.tech, comp.band)} holds a receiver the base card does not have"
+            }
+            for (i in elements.indices) for (j in i + 1 until elements.size) {
+                if (resourceReceivers(elements[i]).any { it in resourceReceivers(elements[j]) }) {
+                    return "${tagOf(comp.tech, comp.band)} contiguous carriers share receivers"
                 }
             }
-            for (i in parts.indices) {
-                for (j in i + 1 until parts.size) {
-                    val (a, ea) = parts[i]
-                    val (c, ec) = parts[j]
-                    val same = a.tech == c.tech && a.band == c.band
-                    for (va in ea) {
-                        for (vc in ec) {
-                            val reason = if (same) checkSameBand(a, va, vc) else checkPair(a, va, c, vc)
-                            if (reason != null) return reason
-                        }
-                    }
-                }
+            return null
+        }
+
+        private data class Two(val a: Triple<Int, Int, Boolean>, val ea: List<List<Int>>, val c: Triple<Int, Int, Boolean>, val ec: List<List<Int>>)
+
+        /** What [checkTwo] said, "" for null: [firstPassing] asks often. */
+        private val checked = HashMap<Two, String>()
+
+        /** Null when two components' resources may share a row, else why not. */
+        private fun checkTwo(a: Comp, ea: List<List<Int>>, c: Comp, ec: List<List<Int>>): String? =
+            checked.getOrPut(Two(Triple(a.tech, a.band, a.ul), ea, Triple(c.tech, c.band, c.ul), ec)) {
+                val same = a.tech == c.tech && a.band == c.band
+                ea.firstNotNullOfOrNull { va -> ec.firstNotNullOfOrNull { vc -> if (same) checkSameBand(a, va, vc) else checkPair(a, va, c, vc) } }.orEmpty()
+            }.ifEmpty { null }
+
+        /** Null when the row of (component, resources per carrier) passes, else why not. */
+        fun check(parts: List<Pair<Comp, List<List<Int>>>>): String? {
+            for ((comp, elements) in parts) checkOne(comp, elements)?.let { return it }
+            for (i in parts.indices) for (j in i + 1 until parts.size) {
+                checkTwo(parts[i].first, parts[i].second, parts[j].first, parts[j].second)?.let { return it }
             }
             return null
         }
@@ -742,22 +783,24 @@ object RfCardEndc {
             return Triple(found, lowered, null)
         }
 
-        /** The first combination in itertools.product order (last component fastest) that passes [check]. */
+        /**
+         * The first combination in itertools.product order (last component fastest) that passes [check]. Every check is
+         * of one component or of two, so a choice that fails with an earlier one is left with all that would follow it.
+         */
         private fun firstPassing(comps: List<Comp>, options: List<List<List<List<Int>>>>): List<List<List<Int>>>? {
-            if (options.any { it.isEmpty() }) return null
-            val picked = IntArray(options.size)
-            while (true) {
-                val combo = options.indices.map { options[it][picked[it]] }
-                if (check(comps.zip(combo)) == null) return combo
-                var at = options.size - 1
-                while (at >= 0) {
-                    picked[at]++
-                    if (picked[at] < options[at].size) break
-                    picked[at] = 0
-                    at--
+            val fitting = comps.indices.map { i -> options[i].filter { checkOne(comps[i], it) == null } }
+            val picked = ArrayList<List<List<Int>>>()
+            fun search(i: Int): Boolean {
+                if (i == comps.size) return true
+                for (choice in fitting[i]) {
+                    if ((0 until i).any { checkTwo(comps[it], picked[it], comps[i], choice) != null }) continue
+                    picked.add(choice)
+                    if (search(i + 1)) return true
+                    picked.removeAt(i)
                 }
-                if (at < 0) return null
+                return false
             }
+            return if (search(0)) picked else null
         }
 
         companion object {

@@ -30,17 +30,18 @@ static int fake_close(int fd);
 
 /* ── The modem: a few files, and quirks a scene can switch on ─────────────────────────────────────────────── */
 
-struct file { char path[64]; int size, there; unsigned char data[70000]; };
-static struct file files[6];
+struct file { char path[80]; int size, there; unsigned char data[70000]; };
+#define FILES 10
+static struct file files[FILES];
 static int opened = -1, subsystem = 0x13, prefix, silent, read_fails_at = -1, writes, crashed, mode_set;
 
 static struct file *find(const char *path) {
-    for (int i = 0; i < 6; i++) if (files[i].there && !strcmp(files[i].path, path)) return &files[i];
+    for (int i = 0; i < FILES; i++) if (files[i].there && !strcmp(files[i].path, path)) return &files[i];
     return NULL;
 }
 static struct file *make(const char *path, int size) {
     struct file *f = find(path);
-    for (int i = 0; !f && i < 6; i++) if (!files[i].there) f = &files[i];
+    for (int i = 0; !f && i < FILES; i++) if (!files[i].there) f = &files[i];
     assert(f && size <= (int)sizeof f->data);
     snprintf(f->path, sizeof f->path, "%s", path);
     f->there = 1;
@@ -195,7 +196,7 @@ static void hex_of(const unsigned char *b, int n, char *into) { for (int i = 0; 
 int main(void) {
     static char hex[150000];
     assert(qrtr_find());
-    SAYS("ok 3 qrtr", "hello");
+    SAYS("ok 4 qrtr", "hello");
 
     /* Reading: whole files, with either framing; a missing one is "none". */
     for (prefix = 0; prefix < 2; prefix++) {
@@ -266,6 +267,31 @@ int main(void) {
     SAYS("err 13 not an RF card file", "write /nv/item_files/modem/lte/ML1/update_band_range 0 00");
     SAYS("err 13 not an RF card file", "delete /nv/item_files/modem/lte/ML1/update_band_range");
     assert(!writes && find("/nv/item_files/modem/lte/ML1/update_band_range"));
+    /* The channel blacklists, one per SIM slot, take a short list of channels, whole, and nothing else. */
+#define BLACKLIST "/nv/item_files/modem/lte/rrc/efs/blacklist_freq_list"
+    SAYS("none", "read " BLACKLIST);
+    SAYS("ok", "write " BLACKLIST " 0 58250000");
+    SAYS("ok 58250000", "read " BLACKLIST);
+    SAYS("ok", "write " BLACKLIST "_Subscription01 0 5825000018240000");
+    SAYS("ok 5825000018240000", "read " BLACKLIST "_Subscription01");
+    SAYS("ok 58250000", "read " BLACKLIST);
+    writes = 0;
+    SAYS("err 22 not a list of channels", "write " BLACKLIST " 4 58250000");
+    SAYS("err 22 not a list of channels", "write " BLACKLIST " 0 582500");
+    SAYS("err 22 not a list of channels", "write " BLACKLIST " 0 00000400");
+    memset(hex, '0', 8 * 17);
+    hex[8 * 17] = 0;
+    SAYS("err 22 not a list of channels", "write " BLACKLIST " 0 %s", hex);
+    SAYS("err 22 bad write", "write " BLACKLIST " 0");
+    SAYS("err 13 not an RF card file", "write " BLACKLIST "_Subscription02 0 58250000");
+    SAYS("err 13 not an RF card file", "write " BLACKLIST "x 0 58250000");
+    SAYS("err 13 not an RF card file", "delete " BLACKLIST "x");
+    SAYS("err 13 read", "read /nv/item_files/modem/lte/rrc/efs/band_scan_range");
+    assert(!writes);
+    SAYS("ok 58250000", "read " BLACKLIST);
+    SAYS("ok", "delete " BLACKLIST);
+    SAYS("none", "stat " BLACKLIST);
+    SAYS("ok 8", "stat " BLACKLIST "_Subscription01");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 0g");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0 000");
     SAYS("err 22 bad write", "write /rfc/0542_0_res.dat 0");

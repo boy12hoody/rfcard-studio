@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -22,12 +23,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import im.hiroki.rfcardstudio.BuildConfig
 import im.hiroki.rfcardstudio.R
@@ -48,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import im.hiroki.rfcardstudio.nvbk.SubbandCheck
+import im.hiroki.rfcardstudio.nvbk.UpperB28
 
 /** Everything that is not the next step: where combos come from, what to look for, going back, and about. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +75,7 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
             }
             state.phone?.subband?.let { subband ->
                 HorizontalDivider()
-                SubBands(subband, state.options, state.subbandCheck, idle, model, onAsk)
+                SubBands(subband, state, idle, model, onAsk)
             }
             state.phone?.let { phone ->
                 HorizontalDivider()
@@ -89,14 +96,20 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
 
 /** B28 / n28 sub-bands: the calibration module first, then the switch that adds them to a build. */
 @Composable
-private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone?, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(R.string.subband_title) {
-    Quiet(stringResource(R.string.subband_note))
+private fun SubBands(subband: Subband, state: UiState, idle: Boolean, model: StudioViewModel, onAsk: (Ask) -> Unit) = Part(if (subband.secondaryOnly) R.string.upper_title else R.string.subband_title) {
+    val options = state.options
+    val check = state.subbandCheck
+    Quiet(stringResource(if (subband.secondaryOnly) R.string.upper_note else R.string.subband_note))
+    val named = state.channels?.wanted.orEmpty()
+    if (subband.secondaryOnly) Channels(named, idle, model)
+    // The limit on B28 goes with the module, so a channel has to be named before it can be installed.
+    val mayInstall = idle && (!subband.secondaryOnly || named.isNotEmpty())
     // On hardware nobody tried, the check comes first, and the module only after it found nothing in the way.
     if (!subband.verified && (subband.module?.state ?: NvbkModule.State.NONE) == NvbkModule.State.NONE) {
         Quiet(stringResource(R.string.subband_unverified, subband.hardware.orEmpty()))
         Outlined(R.string.subband_check, idle, model::checkSubbands)
         if (check != null) CheckResult(check)
-        if (check?.report?.verdict == SubbandCheck.Verdict.READY) Outlined(R.string.subband_install, idle, model::prepareSubbands)
+        if (check?.report?.verdict == SubbandCheck.Verdict.READY) Outlined(R.string.subband_install, mayInstall, model::prepareSubbands)
         return@Part
     }
     val unsupported = subband.unsupported
@@ -108,7 +121,7 @@ private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone
     when (subband.module?.state ?: NvbkModule.State.NONE) {
         NvbkModule.State.NONE -> {
             Quiet(stringResource(R.string.subband_none, subband.donor.orEmpty()))
-            Outlined(R.string.subband_install, idle, model::prepareSubbands)
+            Outlined(R.string.subband_install, mayInstall, model::prepareSubbands)
         }
         NvbkModule.State.PENDING -> {
             Quiet(stringResource(R.string.subband_pending))
@@ -124,9 +137,17 @@ private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone
                 // A module from before the app knew of the limit: building it again takes the limit out of the backups.
                 val old = subband.module?.looksForLimit == false
                 Quiet(stringResource(if (old) R.string.subband_limited else R.string.subband_limited_elsewhere, "${limit.first}–${limit.last}"))
-                if (old) Outlined(R.string.subband_install_again, idle, model::prepareSubbands)
+                if (old) Outlined(R.string.subband_install_again, mayInstall, model::prepareSubbands)
             }
-            SwitchRow(R.string.option_subband, R.string.option_subband_note, options.subBands, idle) { model.change(options.copy(subBands = it)) }
+            if (subband.secondaryOnly) {
+                if (state.channels?.written == false) {
+                    Quiet(stringResource(R.string.upper_differs))
+                    Outlined(R.string.upper_write, idle) { onAsk(Ask.CHANNELS) }
+                }
+                SwitchRow(R.string.option_upper, R.string.option_upper_note, options.subBands, idle && (named.isNotEmpty() || options.subBands)) { model.change(options.copy(subBands = it)) }
+            } else {
+                SwitchRow(R.string.option_subband, R.string.option_subband_note, options.subBands, idle) { model.change(options.copy(subBands = it)) }
+            }
             if (subband.inPlace) Quiet(stringResource(R.string.subband_remove_first))
             Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
         }
@@ -136,10 +157,33 @@ private fun SubBands(subband: Subband, options: Options, check: SubbandCheckDone
                 SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
             }
             if (subband.inPlace) Quiet(stringResource(R.string.subband_failed_in_place))
-            Outlined(R.string.subband_install_again, idle, model::prepareSubbands)
+            Outlined(R.string.subband_install_again, mayInstall, model::prepareSubbands)
             Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
         }
     }
+}
+
+/** The upper B28 channels ([UpperB28]), filled in where the SIM's country is known. */
+@Composable
+private fun Channels(named: List<Int>, idle: Boolean, model: StudioViewModel) {
+    var text by rememberSaveable { mutableStateOf(UpperB28.text(named)) }
+    val typed = UpperB28.parse(text)
+    OutlinedTextField(
+        text,
+        { text = it; UpperB28.parse(it)?.let(model::nameChannels) },
+        Modifier.fillMaxWidth(), enabled = idle, singleLine = true, isError = typed == null, shape = MaterialTheme.shapes.large,
+        label = { Text(stringResource(R.string.upper_channels)) },
+        supportingText = {
+            Text(
+                when {
+                    typed == null -> stringResource(R.string.upper_wrong, UpperB28.CHANNELS.first, UpperB28.CHANNELS.last, UpperB28.MAX)
+                    typed.isEmpty() -> stringResource(R.string.upper_needed)
+                    else -> stringResource(R.string.upper_more)
+                },
+            )
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+    )
 }
 
 /** The check's verdict, what stops it, where the report is, and a button to copy it. */

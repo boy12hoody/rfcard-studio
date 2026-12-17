@@ -8,7 +8,7 @@ import java.io.IOException
 /**
  * A session with the root helper (helper/rfcard-helper.c): a child process started through `su`, spoken to on its
  * standard input and output, one line each way. It ends with the app or when closed. The helper itself refuses to
- * write anything but an RF card's pair under `/rfc/`.
+ * write anything but an RF card's pair under `/rfc/` and the two LTE channel blacklists.
  */
 internal class ModemHelper private constructor(private val process: Process) : Closeable {
     private val input = process.inputStream.bufferedReader()

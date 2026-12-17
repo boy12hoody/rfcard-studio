@@ -9,11 +9,20 @@ package im.hiroki.rfcardstudio.rfcard
  *   bands (two such rows crash-looped the OnePlus 13's modem, 2026-12-16, trm_rf_alloc.cpp:1696 and
  *   rf_nr5g_scout_cfg.c:1287);
  * - two carriers of one band share some receivers but not all ([RfCardEndc.receiverRelation]);
- * - the carriers of a contiguous NR component share any receiver, or the component has no resource list.
+ * - the carriers of a contiguous NR component share any receiver, or the component has no resource list;
+ * - a resource names a receiver that none of the phone's cards ([phoneCards], the base card alone if left out) does, or two bands with UL transmit through one envelope
+ *   tracker output of the base's cmn ([baseCmn]) on paths no stock row pairs so (each crashed the OnePlus 13's modem
+ *   on 2026-12-17: get_channel_based_rx_alloc, and rf_nr5g_scout_cfg.c:1287 again).
  *
  * Empty for a build that keeps them.
  */
-internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray): List<String> {
+internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: ByteArray? = null, phoneCards: Set<Int> = receiversOf(baseRaw)): List<String> {
+    val paths = baseCmn?.let(RfCardEndc::cmnPaths).orEmpty()
+    fun tx(v: List<Int>) = listOf(v[10], v[12]).filter { it != 255 }.toSet()
+    fun oneDevice(a: RfCardEndc.Comp, va: List<Int>, c: RfCardEndc.Comp, vc: List<Int>) = a.ul && c.ul &&
+        tx(va).flatMap { paths[it]?.trackers.orEmpty() }.any { out -> tx(vc).any { out in paths[it]?.trackers.orEmpty() } }
+    val stockTx = HashSet<Set<Set<Int>>>()
+
     fun tag(c: RfCardEndc.Comp, v: List<Int>) = "${if (RfDescriptor.tech(c.descriptor.bytes) == 7) "n" else "B"}${c.band} ${v[0]}/${v[1]}"
     fun shares(va: List<Int>, vc: List<Int>) = resourceReceivers(va).any { it in resourceReceivers(vc) }
 
@@ -26,6 +35,7 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray): List<Stri
                 val a = comps[i]
                 val c = comps[j]
                 if (a.tech == c.tech && a.band == c.band) continue
+                for (va in a.resources) for (vc in c.resources) if (oneDevice(a, va, c, vc)) stockTx.add(setOf(tx(va), tx(vc)))
                 for (va in a.resources) for (vc in c.resources) if (shares(va, vc)) {
                     stock.add(va to vc)
                     stock.add(vc to va)
@@ -40,6 +50,7 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray): List<Stri
             val comps = built.components(row)
             for (c in comps) {
                 if (c.contiguous && c.resources.isEmpty()) out.add("$number/$index: n${c.band} contiguous without a resource list")
+                for (v in c.resources) if (resourceReceivers(v).any { it !in phoneCards }) out.add("$number/$index: ${tag(c, v)} is not a receiver of this phone")
                 for (i in c.resources.indices) for (j in i + 1 until c.resources.size) {
                     if (shares(c.resources[i], c.resources[j])) out.add("$number/$index: ${tag(c, c.resources[i])} + ${tag(c, c.resources[j])} (contiguous)")
                 }
@@ -51,12 +62,16 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray): List<Stri
                 for (va in a.resources) for (vc in c.resources) {
                     val broken = if (same) RfCardEndc.receiverRelation(va, vc) == null else shares(va, vc) && (va to vc) !in stock
                     if (broken) out.add("$number/$index: ${tag(a, va)} + ${tag(c, vc)}")
+                    if (!same && oneDevice(a, va, c, vc) && setOf(tx(va), tx(vc)) !in stockTx) out.add("$number/$index: ${tag(a, va)} + ${tag(c, vc)} transmit on one device")
                 }
             }
         }
     }
     return out.toList()
 }
+
+/** The receivers a card's resources name ([resourceReceivers]). A small card may use one PLL where the phone has three. */
+internal fun receiversOf(raw: ByteArray): Set<Int> = RfCardEndc.Card(raw).let { card -> (card.r31 + card.r61).flatMap { resourceReceivers(it) }.toSet() }
 
 /**
  * The NR-CA records of [builtRaw] that the modem's search would find no row for ([RfCardNrca.foundRow]), with every

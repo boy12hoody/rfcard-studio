@@ -17,7 +17,7 @@ modem looks first. The modem's own file is never touched: remove the override an
 
 It takes every combo the other cards have, LTE CA, uplink CA and EN-DC alike, wherever in the world they are used,
 and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0542) that is 132 → 783 LTE CA and
-64 → 500 EN-DC combos.
+64 → 434 EN-DC combos.
 
 > [!WARNING]
 > Written to one phone only: a OnePlus 13 with RF card 0542. A bad override can leave the phone without signal until
@@ -28,11 +28,11 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 
 | Phone | Chip | Status |
 |---|---|---|
-| OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500); written on 12/16, runs normally. 1.3.0 adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA, checked offline on all 43 cards; written on 12/17, the modem came back. 1.4.0 can also take EN-DC and NR-CA combos, and only those, from another phone's cards: with the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max firmware (SM8850, xiaomi.eu OS3.0.310.0), 509 → 656 EN-DC and 1696 → 2068 NR-CA, LTE CA unchanged; checked offline on all 43 cards, written on 12/17, the modem came back |
-| OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1097 LTE CA, 76 → 589 EN-DC, 113 → 1060 NR-CA (1.3.0) |
+| OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500); written on 12/16, runs normally. 1.3.0 adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA, checked offline on all 43 cards; written on 12/17, the modem came back. 1.4.0 can also take EN-DC and NR-CA combos, and only those, from another phone's cards: with the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max firmware (SM8850, xiaomi.eu OS3.0.310.0), 509 → 656 EN-DC and 1696 → 2068 NR-CA, LTE CA unchanged; checked offline on all 43 cards, written on 12/17, the modem came back. Up to 1.4.1 some EN-DC combos crashed the modem when the network set them up: two bands transmitted on one device, or n78 was given a receiver only the other phone has. 1.4.2 leaves those out: 509 → 434 EN-DC, with the other phone's cards 656 → 530 and 2068 → 2036 NR-CA; checked offline on all 43 cards, written on 12/17, no crash since |
+| OnePlus 15 (PLK110) | SM8850 | Checked offline, all 61 cards. China card 0305: 139 → 1097 LTE CA, 76 → 510 EN-DC, 113 → 1060 NR-CA (1.4.2) |
 | OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
 | OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 427 LTE CA, 82 → 545 EN-DC, 133 → 587 NR-CA (1.3.0). Which card the China model loads is not known yet |
-| POCO F8 Ultra / Redmi K90 Pro Max (myron) | SM8850 | Supported from 1.4.1, with the phone's own cards: no files to add. Up to 1.4.0 the app did not find them (they are in a partition of their own) and could not add EN-DC to 1315 and 1316. Checked offline, all 34 cards (33 in the China firmware). Card 1315: 1378 → 2240 LTE CA, 1771 → 2000 EN-DC, 817 → 1411 NR-CA; card 1322: 374 → 641, 155 → 405, 348 → 700. Which card a phone loads is not known yet. No B28 / n28 sub-band option: all its cards split those bands already |
+| POCO F8 Ultra / Redmi K90 Pro Max (myron) | SM8850 | Supported from 1.4.1, with the phone's own cards: no files to add. Up to 1.4.0 the app did not find them (they are in a partition of their own) and could not add EN-DC to 1315 and 1316. Checked offline, all 34 cards (33 in the China firmware). Card 1315: 1378 → 2240 LTE CA, 1771 → 2002 EN-DC, 817 → 1411 NR-CA; card 1322: 374 → 641, 155 → 385, 348 → 694 (1.4.2). Which card a phone loads is not known yet. No B28 / n28 sub-band option: all its cards split those bands already |
 
 Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500, and PYB110
 with modem MPSS.KI.1.0-02874.5; the OnePlus 13's from CPH2653; myron's from xiaomi.eu OS3.0.310.0), each card in turn as the phone's own and every other card as a source, alone and
@@ -51,6 +51,10 @@ You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or l
    it private: it holds the IMEI and the radio calibration.
 
 To go back: settings (top right) → **Remove the override**.
+
+**B28's upper half (28B) on China models.** On the China OnePlus 13 it receives but cannot transmit, so the app offers it as a
+secondary carrier only, and tells the modem not to settle on the operator's channels there. The lower half (28A) is not
+touched. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
 
 **Combos from another phone.** The EN-DC and NR-CA combos of the POCO F8 Ultra / Redmi K90 Pro Max's 34 cards come with
 the app (from 1.4.1): turn on the switch in settings, there are no files to add. They go in after the phone's own cards,
