@@ -27,13 +27,54 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 
 ## Phones
 
-| Phone | Chip | Status |
-|---|---|---|
-| OnePlus 13 | SM8750 | Card 0542: 132 → 783 LTE CA, 64 → 500 EN-DC, checked offline, all 43 cards. Up to 1.1.3 the app looked for twelve Taiwan combos only; that build (186 LTE CA, 238 EN-DC) was written and ran on the phone. The 1.2.2 build (797 LTE CA, 500 EN-DC) crash-looped the modem whenever the network set up some of its combos: some of its rows gave two bands one receiver, which no stock row does. 1.2.4 leaves those rows out (425 EN-DC); its build was written on 12/16 and runs normally. 1.2.5 builds the EN-DC combos it can with each band on an RX PLL of its own (500); written on 12/16, runs normally. 1.3.0 adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA, checked offline on all 43 cards; written on 12/17, the modem came back. 1.4.0 can also take EN-DC and NR-CA combos, and only those, from another phone's cards: with the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max firmware (SM8850, xiaomi.eu OS3.0.310.0), 509 → 656 EN-DC and 1696 → 2068 NR-CA, LTE CA unchanged; checked offline on all 43 cards, written on 12/17, the modem came back. Up to 1.4.1 some EN-DC combos crashed the modem when the network set them up: two bands transmitted on one device, or n78 was given a receiver only the other phone has. 1.4.2 leaves those out: 509 → 434 EN-DC, with the other phone's cards 656 → 530 and 2068 → 2036 NR-CA; checked offline on all 43 cards, written on 12/17, no crash since. 1.4.5 no longer takes a transmit power class this phone's cards do not have from another phone's cards: 2036 → 2025 NR-CA, checked offline on all 43 cards. 1.4.9 reads a path number as the two bytes it is (0542's own paths end at 220, but 26 of the 43 cards have paths above 255, and their combos had been translated by the low byte alone), and no longer lets two bands of an LTE CA or NR-CA row transmit through one transmit device, as it already did not in EN-DC: 783 → 761 LTE CA, 2025 → 1998 NR-CA with the built-in 5G combos, checked offline on all 43 cards. The build before it held 62 such LTE rows, ten of them B1 + B3 + B8 with B3 and B8 on one device. The modem had crashed four times on 12/17 with those three bands (`trm_rf_alloc.cpp:1696`, bands 0x85); that these rows were why is likely and not confirmed |
-| OnePlus 15 (PLK110, CPH2747) | SM8850 | Works on a China OnePlus 15 running the international ROM (CPH2747, OxygenOS 16), card 0305, written with 1.4.9 on 12/18: 139 → 1179 LTE CA, 76 → 543 EN-DC, 105 → 1220 NR-CA, and on Chunghwa Telecom it aggregates B7 + B7 + B3 + B3, a combo 0305 does not ship with. Open: on the China ROM (PLK110) it does not connect on n41 on China Mobile SA. Checked offline, all 61 cards of PLK110. China card 0305: 139 → 1097 LTE CA, 76 → 510 EN-DC, 113 → 1060 NR-CA (1.4.2). With the built-in 5G combos: 569 EN-DC, 1227 NR-CA (1.4.5). Up to 1.4.4, with the built-in 5G combos on, a China phone on China Mobile SA was reported to connect on n28 only, not on n41; that build held two more n41 + n28 combos whose transmit power class takes two n41 power amplifiers, and 0305 has one n41 transmit path. 1.4.5 leaves such combos out, and the phone still would not connect on n41: its modem crashed five times after the write, which it did not with the built-in 5G combos off. A defect found on 12/18 is in every build up to 1.4.8, with or without them: a path number is two bytes, and only the low one was taken for it. 0305 has 418 paths up to 970, so n41's transmit path 316 was written as 60, which is B8's receive path, and n79's receive path 490 as 234, B3's transmit path (1,093 such places in the build without the built-in combos); the checks against the phone's hardware looked up the low byte too. 0305 also has two n41 transmit paths, on two transmit devices, not one. 1.4.9 reads both bytes: 139 → 1307 LTE CA, 76 → 588 EN-DC, 113 → 1500 NR-CA, with the built-in 5G combos 631 EN-DC and 1690 NR-CA, no path of another band left. Whether this defect is what crashed that phone is not confirmed: the same wrong rows were in the build without the built-in combos, which did not crash, and the crash message (`trm_rf_alloc.cpp:2441`, bands 0x80 0x0 0x0) names one band without saying which. 1.4.9 not yet tried on the China ROM |
-| OnePlus 15R / Ace 6T (PLR110) | SM8850 | Checked offline, all 20 cards. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet |
-| OnePlus 16 (PYB110) | SM8975 | Supported from 1.1.1. Checked offline, all 10 cards. Its route descriptors have a new 10-byte layout, read on their own terms. Card 0601: 157 → 427 LTE CA, 82 → 545 EN-DC, 133 → 587 NR-CA (1.3.0). Which card the China model loads is not known yet |
-| POCO F8 Ultra / Redmi K90 Pro Max (myron) | SM8850 | Supported from 1.4.1, with the phone's own cards: no files to add. Up to 1.4.0 the app did not find them (they are in a partition of their own) and could not add EN-DC to 1315 and 1316. Checked offline, all 34 cards (33 in the China firmware). Card 1315: 1378 → 2240 LTE CA, 1771 → 2002 EN-DC, 817 → 1411 NR-CA; card 1322: 374 → 641, 155 → 385, 348 → 694 (1.4.2). Which card a phone loads is not known yet. No B28 / n28 sub-band option: all its cards split those bands already |
+Counts are the phone's own card before → after, built by 1.4.9 from the firmware named below, without the built-in 5G combos.
+
+| Phone | Chip | Written to a phone | Card | LTE CA | EN-DC | NR-CA |
+|---|---|---|---|---|---|---|
+| OnePlus 13 | SM8750 | Yes, runs normally | 0542 | 132 → 761 | 64 → 434 | 66 → 1679 |
+| OnePlus 15 | SM8850 | Yes on the international ROM; China ROM: n41 open | 0305 | 139 → 1307 | 76 → 588 | 113 → 1500 |
+| OnePlus 15R / Ace 6T | SM8850 | No | not known | | | |
+| OnePlus 16 | SM8975 | No | 0601 | 157 → 449 | 82 → 585 | 133 → 599 |
+| POCO F8 Ultra / Redmi K90 Pro Max | SM8850 | No | 1315 (1.4.2) | 1378 → 2240 | 1771 → 2002 | 817 → 1411 |
+
+### OnePlus 13
+
+China hardware on the international ROM (CPH2653). Every version below was checked offline on all 43 cards.
+
+- Up to 1.1.3: twelve Taiwan combos only (186 LTE CA, 238 EN-DC). Written, ran normally.
+- 1.2.2 (797 LTE CA, 500 EN-DC): the modem crash-looped whenever the network set up some of its combos. Some rows gave two bands one receiver, which no stock row does.
+- 1.2.4: those rows left out (425 EN-DC). Written on 12/16, runs normally.
+- 1.2.5: each band on an RX PLL of its own, so every EN-DC combo that fits is built (500). Written on 12/16, runs normally.
+- 1.3.0: adds NR-CA (5G SA, n78C and n78A + n78A next to the other bands): 64 → 509 EN-DC, 66 → 1696 NR-CA. Written on 12/17, the modem came back.
+- 1.4.0: can also take EN-DC and NR-CA combos, and only those, from another phone's cards. With the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max firmware (SM8850, xiaomi.eu OS3.0.310.0): 509 → 656 EN-DC, 1696 → 2068 NR-CA, LTE CA unchanged. Written on 12/17, the modem came back.
+- 1.4.2: up to 1.4.1 some EN-DC combos crashed the modem when the network set them up: two bands transmitted on one device, or n78 was given a receiver only the other phone has. 1.4.2 leaves those out: 509 → 434 EN-DC; with the other phone's cards 656 → 530 EN-DC and 2068 → 2036 NR-CA. Written on 12/17, no crash since.
+- 1.4.5: no transmit power class from another phone's cards that this phone's cards do not have: 2036 → 2025 NR-CA.
+- 1.4.9: a path number is read as the two bytes it is. 0542's own paths end at 220, but 26 of the 43 cards have paths above 255, and their combos had been translated by the low byte alone. Two bands of an LTE CA or NR-CA row no longer transmit through one device, as in EN-DC already: 783 → 761 LTE CA, 2025 → 1998 NR-CA with the built-in 5G combos. The build before held 62 such LTE rows, ten of them B1 + B3 + B8 with B3 and B8 on one device. The modem had crashed four times on 12/17 with those three bands (`trm_rf_alloc.cpp:1696`, bands 0x85); these rows were likely why, not confirmed.
+
+### OnePlus 15
+
+**International ROM: works.** A China OnePlus 15 on the international ROM (CPH2747, OxygenOS 16), card 0305, written with 1.4.9 on 12/18: 139 → 1179 LTE CA, 76 → 543 EN-DC, 105 → 1220 NR-CA (OxygenOS 16's 0305 is not the same as 17's). On Chunghwa Telecom it aggregates B7 + B7 + B3 + B3, a combo 0305 does not ship with.
+
+**China ROM (PLK110) on China Mobile SA: n41 open.**
+
+- Up to 1.4.4, with the built-in 5G combos on, the phone connected on n28 only, not on n41. That build held two more n41 + n28 combos whose transmit power class takes two n41 power amplifiers.
+- 1.4.5 leaves such combos out. The phone still would not connect on n41, and its modem crashed five times after the write; with the built-in 5G combos off it did not.
+- Every build up to 1.4.8 took only the low byte of a path number. 0305 has 418 paths up to 970, so n41's transmit path 316 was written as 60 (B8's receive path) and n79's receive path 490 as 234 (B3's transmit path): 1,093 such places in the build without the built-in combos. The checks against the phone's hardware looked up the low byte too. 0305 has two n41 transmit paths, on two transmit devices.
+- 1.4.9 reads both bytes. Whether this is what crashed that phone is not confirmed: the build without the built-in combos had the same wrong rows and did not crash, and the crash message (`trm_rf_alloc.cpp:2441`, bands 0x80 0x0 0x0) names one band without saying which. 1.4.9 has not been tried on the China ROM yet.
+
+0305 on PLK110_17.0.2.301, all 61 cards checked offline:
+
+| Version | LTE CA | EN-DC | NR-CA | With the built-in 5G combos |
+|---|---|---|---|---|
+| 1.4.2 | 139 → 1097 | 76 → 510 | 113 → 1060 | |
+| 1.4.5 | | | | 569 EN-DC, 1227 NR-CA |
+| 1.4.9 | 139 → 1307 | 76 → 588 | 113 → 1500 | 631 EN-DC, 1690 NR-CA |
+
+### Others
+
+- **OnePlus 15R / Ace 6T (PLR110):** all 20 cards checked offline. Six (0350, 0355, 0700–0703) have no EN-DC combos of their own and get LTE CA only. Which card the China model loads is not known yet.
+- **OnePlus 16 (PYB110):** supported from 1.1.1, all 10 cards checked offline. Its route descriptors have a new 10-byte layout, read on their own terms. Which card the China model loads is not known yet.
+- **POCO F8 Ultra / Redmi K90 Pro Max (myron):** supported from 1.4.1 with the phone's own cards, no files to add. Up to 1.4.0 the app did not find them (they are in a partition of their own) and could not add EN-DC to 1315 and 1316. All 34 cards checked offline (33 in the China firmware). Card 1322 on 1.4.2: 374 → 641 LTE CA, 155 → 385 EN-DC, 348 → 694 NR-CA. Which card a phone loads is not known yet. No B28 / n28 sub-band option: all its cards split those bands already.
 
 Checked offline means: with the RF cards from the official firmware (PLK110_17.0.2.301, PLR110_16.0.10.500, and PYB110
 with modem MPSS.KI.1.0-02874.5; the OnePlus 13's from CPH2653; myron's from xiaomi.eu OS3.0.310.0), each card in turn as the phone's own and every other card as a source, alone and
@@ -145,9 +186,11 @@ What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 05
 | Both ways to the modem | Read the scan, the pair in place and `/rfc/`; the two ways give the same bytes as the Python tools |
 | Writing | A probe file under `/rfc/` written, read back, synced and removed again: 1,500 bytes both ways, and 60,000 bytes (more than a card file) through adb. The window has not written a card's pair to a phone yet |
 | The window | Read this phone through adb: card 0542, 43 cards, and the pair the Android app wrote (783 LTE CA, 530 EN-DC, 2,035 NR-CA) |
-| Without root | The DIAG interface was switched on with root for the test (`setprop sys.usb.config diag,adb`); from there on nothing used root. On this firmware `adb reboot ftm` brought up a screen saying the AT current test had been entered, yet the boot mode still read normal and USB showed no DIAG interface; whether a shell without root can switch it on there was not tried (this phone's shell is root). People report that newer OnePlus 15 firmware no longer enters the mode at all. So whether a phone without root can show its DIAG interface depends on its firmware |
+| Without root | Not shown: the DIAG interface was switched on with root for the test (below) |
 | Windows, Linux | No phone was tried there. The Desktop workflow builds the package on Windows, macOS and Linux and starts what it built: the program lists the USB interfaces and serial ports, asks adb for its phones and runs the adb that came with it |
 | Serial ports | Not tried |
+
+**Without root.** The DIAG interface was switched on with root for the test (`setprop sys.usb.config diag,adb`); from there on nothing used root. On this firmware `adb reboot ftm` brought up a screen saying the AT current test had been entered, yet the boot mode still read normal and USB showed no DIAG interface; whether a shell without root can switch it on there was not tried (this phone's shell is root). People report that newer OnePlus 15 firmware no longer enters the mode at all. So whether a phone without root can show its DIAG interface depends on its firmware.
 
 ## Building
 
