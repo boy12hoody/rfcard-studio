@@ -19,6 +19,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,9 +35,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # Not Start-Process -Wait: that waits for the adb server the program starts, too.
           $exe = "desktop/build/compose/binaries/main/app/RFCard Studio/RFCard Studio.exe"
-          $p = Start-Process -FilePath $exe -ArgumentList ports -RedirectStandardOutput out.txt -RedirectStandardError err.txt -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath $exe -ArgumentList ports -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru -NoNewWindow
+          $null = $p.Handle
+          $ended = $p.WaitForExit(180000)
+          if (-not $ended) { $p.Kill() }
           Get-Content out.txt, err.txt
+          adb kill-server
+          if (-not $ended) { throw "the program did not end" }
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           if (-not (Select-String -Path out.txt -Pattern 'adb that came with the app: .*Android Debug Bridge' -Quiet)) { exit 1 }
       - name: Start it (macOS)

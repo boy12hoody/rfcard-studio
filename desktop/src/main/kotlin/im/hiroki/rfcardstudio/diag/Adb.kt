@@ -26,19 +26,51 @@ open class Adb(private val program: String, private val serial: String? = null, 
 
     private fun command(args: List<String>): List<String> = listOf(program) + (serial?.let { listOf("-s", it) } ?: emptyList()) + args
 
+    @Volatile private var serverStarted = false
+
+    /**
+     * Starts adb's server with nowhere to write to, before anything else is asked. The first adb command starts the
+     * server as its child, and on Windows that child keeps the command's output open for as long as it lives: a reader
+     * waiting for the end of the output would wait for the server to end.
+     */
+    private fun startServer() {
+        if (serverStarted) return
+        try {
+            val process = ProcessBuilder(command(listOf("start-server")))
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            process.outputStream.close()
+            if (!process.waitFor(20, TimeUnit.SECONDS)) process.destroyForcibly()
+        } catch (missing: IOException) {
+            throw AdbProblem(AdbProblem.Kind.NO_ADB, missing.message.orEmpty())
+        }
+        serverStarted = true
+    }
+
     open fun run(vararg args: String, input: String? = null, timeoutMs: Long = 30_000): Output {
+        // `version` asks the server nothing, and is how an adb is tried that may not be the one in use.
+        if (args.firstOrNull() != "version") startServer()
         val process = try {
             ProcessBuilder(command(args.toList())).start()
         } catch (missing: IOException) {
             throw AdbProblem(AdbProblem.Kind.NO_ADB, missing.message.orEmpty())
         }
-        val out = StringBuilder()
-        val err = StringBuilder()
-        val readers = listOf(
-            Thread { process.inputStream.bufferedReader().use { out.append(it.readText()) } },
-            Thread { process.errorStream.bufferedReader().use { err.append(it.readText()) } },
-        ).onEach { it.isDaemon = true; it.start() }
-        process.outputStream.use { stream -> input?.let { stream.write(it.toByteArray()) } }
+        // Read as it comes, so what was said is there even if the output is never closed.
+        val out = StringBuffer()
+        val err = StringBuffer()
+        fun reader(from: java.io.InputStream, into: StringBuffer) = Thread {
+            runCatching {
+                from.reader().use { stream ->
+                    val piece = CharArray(8_192)
+                    while (true) {
+                        val count = stream.read(piece)
+                        if (count < 0) break
+                        into.append(piece, 0, count)
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val readers = listOf(reader(process.inputStream, out), reader(process.errorStream, err))
+        runCatching { process.outputStream.use { stream -> input?.let { stream.write(it.toByteArray()) } } }
         if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
             process.destroyForcibly()
             throw AdbProblem(AdbProblem.Kind.FAILED, "adb ${args.firstOrNull()} did not end in ${timeoutMs / 1000} s")
