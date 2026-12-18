@@ -130,12 +130,15 @@ private fun SubBands(subband: Subband, state: UiState, idle: Boolean, model: Stu
         }
         NvbkModule.State.ACTIVE -> {
             Quiet(stringResource(R.string.subband_active, paths, subband.donor.orEmpty()))
+            // A module from before the app knew of the limit: building it again takes the limit out of the backups.
+            val old = subband.limit != null && subband.module?.looksForLimit == false
             subband.limit?.let { limit ->
-                // A module from before the app knew of the limit: building it again takes the limit out of the backups.
-                val old = subband.module?.looksForLimit == false
                 Quiet(stringResource(if (old) R.string.subband_limited else R.string.subband_limited_elsewhere, "${limit.first}–${limit.last}"))
-                if (old) Outlined(R.string.subband_install_again, mayInstall, model::prepareSubbands)
             }
+            // The module's scripts come from the app that built it: an older app's stay until it is built again.
+            val outdated = subband.module?.outdated == true
+            if (outdated) Quiet(stringResource(R.string.subband_outdated))
+            if (old || outdated) Outlined(R.string.subband_install_again, mayInstall, model::prepareSubbands)
             if (subband.secondaryOnly) {
                 val main = state.channels?.main == true
                 if (named.isNotEmpty() && state.channels?.written == false) {

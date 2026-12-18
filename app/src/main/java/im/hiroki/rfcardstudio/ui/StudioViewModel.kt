@@ -363,7 +363,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val source = subbandSource(card, cards)
             ?: return Subband("no other card of this phone splits B28 and n28 in a way card $card can take", null, null, null, false, verified, hardware)
         val (module, limit) = if (PhoneHardware.actsUntried()) null to null else ModemHelper.open(app).use { helper ->
-            NvbkModule.status { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } } to
+            NvbkModule.status(app) { item -> helper.read(NvbkModule.rfnvPath(item))?.let { OemNvbk.hex(OemNvbk.sha256(it)) } } to
                 BandRange.limit(helper.read(BandRange.PATH))
         }
         return Subband(null, module, source.donor, source.cmn.twins, carriesSubbands(cmn, source), verified, hardware, limit, PhoneHardware.china(hardware))

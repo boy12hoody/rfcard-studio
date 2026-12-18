@@ -166,6 +166,7 @@
     <string name="subband_active">路径 %1$s 已有校准（切分取自 %2$s）。</string>
     <string name="subband_limited">基带的设置仍把 B28 限制在 EARFCN %1$s，不会搜索上半段。请重新生成并安装模块，再重启手机，新的模块会去掉这个限制。</string>
     <string name="subband_limited_elsewhere">基带的设置把 B28 限制在 EARFCN %1$s，不会搜索上半段。这个限制不是来自 NV 备份，本应用无法去掉。</string>
+    <string name="subband_outdated">模块是另一个版本的应用生成的，用的是那个版本的脚本。请重新生成并安装，再重启手机，换成这个版本的。</string>
     <string name="option_subband">加入 B28／n28 子频段</string>
     <string name="option_subband_note">切换后请重新查找组合，之后写入的文件就会带有这个切分。</string>
     <string name="subband_remove_first">当前的覆盖文件带有子频段。移除校准前，请先写入不含子频段的版本或原厂内容，否则基带会崩溃。</string>

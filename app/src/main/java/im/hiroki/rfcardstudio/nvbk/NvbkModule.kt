@@ -44,7 +44,8 @@ object NvbkModule {
         FAILED,
     }
 
-    class Status(val state: State, val conf: Map<String, String>, val detail: String) {
+    /** [outdated]: the module's scripts are not the ones this app installs; building it again brings them. */
+    class Status(val state: State, val conf: Map<String, String>, val detail: String, val outdated: Boolean = false) {
         val twins: Map<Int, Int> get() = conf["TWINS"].orEmpty().split(',').filter { ':' in it }
             .associate { it.substringBefore(':').toInt() to it.substringAfter(':').toInt() }
         val donor: String? get() = conf["DONOR"]?.takeIf { it.isNotEmpty() }
@@ -113,11 +114,22 @@ object NvbkModule {
         return text.lines().filter { '=' in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
     }
 
+    private val SCRIPTS = listOf("post-mount.sh", "service.sh")
+
+    private fun script(context: Context, name: String) = context.assets.open("nvbk_module/$name").use { it.readBytes() }
+
+    /** Whether a script of the installed module differs from the one in this app. */
+    private fun outdated(context: Context): Boolean {
+        val installed = RootShell.run("cd '$MODULES' && sha256sum ${SCRIPTS.joinToString(" ")}").out.lines()
+            .mapNotNull { line -> line.trim().split(Regex("\\s+")).takeIf { it.size == 2 }?.let { it[1].removePrefix("*") to it[0] } }.toMap()
+        return SCRIPTS.any { installed[it] != OemNvbk.hex(OemNvbk.sha256(script(context, it))) }
+    }
+
     /**
      * Where the module stands. [efsSha] gives the SHA-256 of an EFS calibration file (null when it cannot be read);
      * the module is ACTIVE only when the links point at its devices and every file it built is what EFS holds.
      */
-    fun status(efsSha: (Int) -> String?): Status {
+    fun status(context: Context, efsSha: (Int) -> String?): Status {
         val installed = exists(MODULES)
         val update = exists(UPDATE) || exists("$MODULES/update")
         if (!installed && !exists(UPDATE)) return Status(State.NONE, emptyMap(), "")
@@ -134,7 +146,7 @@ object NvbkModule {
         }
         served("$BY_NAME/oplusdycnvbk", conf["DYN_SHA"])
         if (!conf["STATIC_SHA"].isNullOrEmpty()) served("$BY_NAME/oplusstanvbk${slot()}", conf["STATIC_SHA"])
-        val status = Status(State.ACTIVE, conf, log)
+        val status = Status(State.ACTIVE, conf, log, outdated(context))
         for ((item, sha) in status.files) {
             val got = efsSha(item)
             if (got != sha) problems += "${rfnvPath(item)}: ${got?.take(8) ?: "unreadable"}, built ${sha.take(8)}"
@@ -174,7 +186,7 @@ object NvbkModule {
             }
             put("module.prop", prop.toByteArray())
             put("images.conf", conf.toByteArray())
-            for (script in listOf("post-mount.sh", "service.sh")) put(script, context.assets.open("nvbk_module/$script").use { it.readBytes() })
+            for (script in SCRIPTS) put(script, script(context, script))
             plan.dynamic?.let { put("nvbk/oplusdycnvbk.img", it) }
             plan.static?.let { put("nvbk/oplusstanvbk.img", it) }
         }

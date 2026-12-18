@@ -166,6 +166,7 @@
     <string name="subband_active">路徑 %1$s 已有校正（切法取自 %2$s）。</string>
     <string name="subband_limited">數據機的設定還把 B28 限制在 EARFCN %1$s，不會搜尋上半段。請重新產生並安裝模組，再重新啟動手機，新的模組會拿掉這個限制。</string>
     <string name="subband_limited_elsewhere">數據機的設定把 B28 限制在 EARFCN %1$s，不會搜尋上半段。這個限制不是來自 NV 備份，這個 App 沒辦法拿掉。</string>
+    <string name="subband_outdated">模組是另一個版本的 App 產生的，用的是那個版本的指令碼。請重新產生並安裝，再重新啟動手機，換成這個版本的。</string>
     <string name="option_subband">加入 B28／n28 子頻段</string>
     <string name="option_subband_note">切換後請重新尋找組合，之後寫入的檔案就會帶有這個切法。</string>
     <string name="subband_remove_first">目前的覆寫檔帶有子頻段。移除校正前，請先寫入不含子頻段的版本或原廠內容，否則數據機會當機。</string>

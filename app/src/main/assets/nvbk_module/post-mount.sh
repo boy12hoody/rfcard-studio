@@ -31,7 +31,7 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 try_loop() {   # try_loop <n> <file> <size>
   n=$1
   [ -e /sys/block/loop$n ] || return 1
-  [ -b /dev/block/loop$n ] || { mknod /dev/block/loop$n b $(tr ':' ' ' < /sys/block/loop$n/dev) && chcon u:object_r:loop_device:s0 /dev/block/loop$n; } || return 1
+  [ -b /dev/block/loop$n ] || { mknod -m 600 /dev/block/loop$n b $(tr ':' ' ' < /sys/block/loop$n/dev) && chcon u:object_r:loop_device:s0 /dev/block/loop$n; } || return 1
   [ "$(cat /sys/block/loop$n/size)" = 0 ] && [ ! -e /sys/block/loop$n/loop/backing_file ] || return 1
   losetup /dev/block/loop$n "$2" 2>/dev/null || return 1
   if [ "$(cat /sys/block/loop$n/loop/backing_file 2>/dev/null)" = "$2" ] && \
@@ -71,7 +71,8 @@ serve() {   # serve <image> <expected sha> <by-name link> <real partition> <seli
   [ "$(blockdev --getsize64 "$real")" -ge "$(stat -c %s "$copy")" ] || { echo "skip $link: image larger than $real"; return 1; }
   rm -f "$dev"
   n="$(attach "$copy")" || { echo "skip $link: no loop device took $copy"; return 1; }
-  mknod "$dev" b $(tr ':' ' ' < /sys/block/loop$n/dev) || { losetup -d /dev/block/loop$n; echo "skip $link: mknod failed"; return 1; }
+  # Mode 600, as the partition's own node has: mknod's default here is 666 (seen 2026-12-18).
+  mknod -m 600 "$dev" b $(tr ':' ' ' < /sys/block/loop$n/dev) || { losetup -d /dev/block/loop$n; echo "skip $link: mknod failed"; return 1; }
   chcon "u:object_r:${ctx}:s0" "$dev"
   [ "$(sha "$dev")" = "$want" ] || { rm -f "$dev"; losetup -d /dev/block/loop$n; echo "skip $link: $dev does not read back"; return 1; }
   ln -sf "$dev" "$link"
