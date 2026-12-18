@@ -100,10 +100,14 @@ words. From 1.4.8 **Save a report**, on that notice and at the end of settings, 
 be sent as it is: why the modem crashed (the kernel's log, and on OPLUS firmware its own record, which outlasts a restart),
 the phone's model and firmware, the bands it is on, and the override in place. No IMEI, phone number or cell identity.
 
-**B28's upper half (28B) on China models.** On the China OnePlus 13 it receives but cannot transmit, so the app offers it as a
-secondary carrier only, and tells the modem not to settle on the operator's channels there. From 1.4.4 the main antenna
-receives 28B too, through band 20's port (measured on the China OnePlus 13; the China OnePlus 15 gets the same, untested), and
-channels that fit in the lower half (28A) stay there. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
+**B28's upper half (28B) on China models.** China boards have no 28B part of their own. From 1.4.6 the China OnePlus 13
+runs LTE's 28B through 28A's own part, receiving and transmitting. By default 28B is a secondary carrier and the modem
+keeps off the operator's 28B channels; with **Allow 28B as the main carrier** on, the phone uses them as its main carrier
+too. On Taiwan Mobile's 9560 this works: on 12/18 the phone stayed on it with voice and data, then on the move changed
+cells 20 times among 12 cells on 9560 with data going through on every one. A cell has to put its random access where
+28A's part transmits; one cell seen so far (PCI 429) puts it higher and does not answer. The China OnePlus 15 receives
+28B through band 20's port and uses it as a secondary carrier only (not measured). Channels that fit in the lower half
+(28A) stay there. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
 
 **Built-in 5G combos.** Turn on **Built-in 5G combos** in settings and tap **Find combos**. The **All** build uses
 the phone’s own cards first, then adds EN-DC and NR-CA combos from the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max.
