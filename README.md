@@ -105,11 +105,18 @@ the partition backup; those are the Android app's.
 ./gradlew :desktop:run                      # the window; needs JDK 25
 ./gradlew :desktop:run --args="ports"       # what is plugged in: DIAG interfaces, serial ports, adb's phones
 ./gradlew :desktop:run --args="scan"        # the RF card in use, over the DIAG port; --adb before it for a rooted phone
-./gradlew :desktop:packageDmg               # or packageMsi, packageDeb: a package for the system it runs on
+./gradlew :desktop:packageDmg -PbundleAdb   # or packageMsi, packageDeb: a package for the system it runs on, with adb inside
 ```
 
 `--port` names a port other than the one found: `VID:PID[:interface]`, a serial port (`COM5`, `/dev/ttyUSB0`:
 what Qualcomm's Windows driver and Linux's `option` driver make of the DIAG interface) or `tcp:HOST:PORT`.
+
+**Windows.** A package built with `-PbundleAdb` carries adb (Google's build, out of platform-tools), which the program
+uses where the computer has none of its own. adb needs no driver on Windows 8.1 and later for a phone whose adb
+interface carries Microsoft's WINUSB descriptor; the OnePlus 13's does (read off the phone: compatible ID `WINUSB`
+and adb's device interface GUID). Its DIAG interface carries none, so Windows gives that no driver by itself: the
+DIAG port needs Qualcomm's driver there, which makes it a COM port to name under Port, or WinUSB put on that
+interface with a tool such as Zadig. A rooted phone through adb needs neither.
 
 What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 0542):
 

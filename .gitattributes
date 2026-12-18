@@ -1,0 +1,4 @@
+# Text is LF in a checkout on every system: the built-in 5G pack and the tests' files are read byte for byte, and the
+# desktop app is built on Windows too. gradlew.bat stays as Gradle wrote it.
+* text=auto eol=lf
+*.bat -text

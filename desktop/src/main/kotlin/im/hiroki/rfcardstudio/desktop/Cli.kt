@@ -104,6 +104,9 @@ internal object Cli {
         val adb = Adb.find()
         if (adb == null) println("adb: not found")
         else println("adb ($adb): " + Adb(adb).devices().joinToString { "${it.serial} ${it.state} ${it.model}" }.ifEmpty { "no phone" })
+        // The one that came with the app is used only where there is no other; it is tried here all the same.
+        val bundled = Adb.bundled()
+        println("adb that came with the app: " + if (bundled == null) "none" else "$bundled (${Adb(bundled).run("version").out.lineSequence().firstOrNull().orEmpty()})")
         return 0
     }
 

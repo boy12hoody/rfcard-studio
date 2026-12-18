@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -33,6 +36,57 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// -PbundleAdb puts adb beside the packaged app, for a computer that has none: Google's own build out of platform-tools
+// (adb is Apache 2.0; the SDK's licence leaves its open source parts to their own, section 3.5), with its NOTICE. The
+// app uses it only where it finds no adb otherwise (diag/Adb.kt). Nothing of it is in the repository.
+abstract class FetchAdb : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input abstract val names: ListProperty<String>
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val bytes = URI(url.get()).toURL().openStream().use { it.readBytes() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(digest == sha256.get()) { "${url.get()} is not the file expected: sha256 $digest" }
+        val folder = into.get().asFile.apply { deleteRecursively(); mkdirs() }
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.forEach { entry ->
+                val name = entry.name.substringAfterLast('/')
+                if (!entry.isDirectory && name in names.get()) {
+                    File(folder, name).apply { writeBytes(zip.readBytes()); if (name.startsWith("adb")) setExecutable(true, false) }
+                }
+            }
+        }
+        check(folder.list().orEmpty().size == names.get().size) { "platform-tools has not all of ${names.get()}" }
+    }
+}
+
+val adbTools = "37.0.4"
+val hostOs = System.getProperty("os.name").orEmpty().let { name ->
+    when {
+        name.startsWith("Windows") -> "windows"
+        name.startsWith("Mac") -> "macos"
+        else -> "linux"
+    }
+}
+val bundleAdb = providers.gradleProperty("bundleAdb").isPresent
+val adbResources = layout.buildDirectory.dir("adb-resources")
+val fetchAdb by tasks.registering(FetchAdb::class) {
+    val (archive, sum) = when (hostOs) {
+        "windows" -> "win" to "03970b47fa3fa4115287c1ed1a47226bbee4d7af467abf42b31ddcdbac02722a"
+        "macos" -> "darwin" to "afc79bd65189cd57bbd55ee86cecbf5ceac7df986eb44c089fe20b2797112045"
+        else -> "linux" to "dc3b78d8707b2163a510bc6a4715315e7735df71282d5112544fceeb96ad9ec8"
+    }
+    url = "https://dl.google.com/android/repository/platform-tools_r$adbTools-$archive.zip"
+    sha256 = sum
+    names = if (hostOs == "windows") listOf("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt") else listOf("adb", "NOTICE.txt")
+    // Compose takes what is under <root>/<system>/ into the app's resources folder.
+    into = adbResources.map { it.dir("$hostOs/adb") }
+}
+if (bundleAdb) tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(fetchAdb) }
+
 compose.desktop {
     application {
         mainClass = "im.hiroki.rfcardstudio.desktop.MainKt"
@@ -44,6 +98,7 @@ compose.desktop {
             packageVersion = appVersion
             description = "Adds LTE CA, EN-DC and NR-CA combos to a Qualcomm phone's RF card"
             licenseFile.set(rootProject.file("LICENSE"))
+            if (bundleAdb) appResourcesRootDir.set(adbResources)
             // java.prefs keeps the settings; jdk.unsupported is what the USB and serial libraries ask for.
             modules("java.prefs", "jdk.unsupported")
             macOS { bundleID = "im.hiroki.rfcardstudio.desktop" }

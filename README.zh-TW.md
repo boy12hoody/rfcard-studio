@@ -64,10 +64,12 @@ App 有繁體中文、简体中文、日本語和 English，沒有要求任何�
 ./gradlew :desktop:run                      # 開啟視窗，需要 JDK 25
 ./gradlew :desktop:run --args="ports"       # 列出接著的 DIAG 介面、序列埠、adb 看到的手機
 ./gradlew :desktop:run --args="scan"        # 經 DIAG 埠讀出使用中的 RF card；已 root 的手機在前面加 --adb
-./gradlew :desktop:packageDmg               # 或 packageMsi、packageDeb：打包成目前這個系統的安裝檔
+./gradlew :desktop:packageDmg -PbundleAdb   # 或 packageMsi、packageDeb：打包成目前這個系統的安裝檔，內附 adb
 ```
 
 自動找到的埠不對時，用 `--port` 指定：`VID:PID[:介面編號]`、序列埠（`COM5`、`/dev/ttyUSB0`，Windows 的 Qualcomm 驅動程式和 Linux 的 `option` 驅動程式會把 DIAG 介面變成序列埠），或 `tcp:主機:埠號`。
+
+**Windows。** 用 `-PbundleAdb` 打包的安裝檔內附 adb（Google 的版本，取自 platform-tools），電腦上沒有 adb 時程式才會用它。Windows 8.1 以上不用另外裝 adb 驅動：手機的 adb 介面帶有 Microsoft 的 WINUSB 描述元時，Windows 會自己裝好，OnePlus 13 就有（從手機讀出來：相容 ID 是 `WINUSB`，另有 adb 的裝置介面 GUID）。它的 DIAG 介面沒有這個描述元，Windows 不會自動裝驅動：要走 DIAG 埠，得裝 Qualcomm 的驅動程式（會變成 COM 埠，填在「連接埠」），或用 Zadig 這類工具把 WinUSB 裝到那個介面。已 root 的手機走 adb 連線，兩樣都不用。
 
 實測範圍（2026/12/18，macOS，OnePlus 13 CPH2653，韌體 16.0.10.600，RF card 0542）：
 

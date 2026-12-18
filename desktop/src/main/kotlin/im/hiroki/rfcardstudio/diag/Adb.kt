@@ -126,11 +126,11 @@ class Adb(private val program: String, private val serial: String? = null) {
         const val DIAG_TOOL = "/vendor/bin/diag_socket_log"
 
         /**
-         * Where adb is: on the PATH, or where the Android SDK and the usual package managers put it. A program started
-         * from the Finder or the Start menu does not get the shell's PATH.
+         * Where adb is: on the PATH, where the Android SDK and the usual package managers put it, or else the one that
+         * came with this app ([bundled]). A program started from the Finder or the Start menu does not get the shell's
+         * PATH. The computer's own adb comes first: two versions take the adb server from each other.
          */
         fun find(): String? {
-            val name = if (System.getProperty("os.name").orEmpty().startsWith("Windows")) "adb.exe" else "adb"
             val home = System.getProperty("user.home").orEmpty()
             val folders = System.getenv("PATH").orEmpty().split(File.pathSeparator) + listOfNotNull(
                 System.getenv("ANDROID_HOME")?.let { "$it/platform-tools" },
@@ -138,7 +138,18 @@ class Adb(private val program: String, private val serial: String? = null) {
                 "$home/Library/Android/sdk/platform-tools", "$home/Android/Sdk/platform-tools",
                 "$home/AppData/Local/Android/Sdk/platform-tools", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
             )
-            return folders.filter { it.isNotBlank() }.map { File(it, name) }.firstOrNull { it.canExecute() }?.absolutePath
+            return folders.filter { it.isNotBlank() }.map { File(it, NAME) }.firstOrNull { it.canExecute() }?.absolutePath ?: bundled()
         }
+
+        /** The adb packaged with the app (desktop/build.gradle.kts, -PbundleAdb); null when it was packaged without. */
+        fun bundled(): String? {
+            val resources = System.getProperty("compose.application.resources.dir") ?: return null
+            val adb = File(resources, "adb/$NAME")
+            if (!adb.isFile) return null
+            if (!adb.canExecute()) runCatching { adb.setExecutable(true, false) }
+            return adb.takeIf { it.canExecute() }?.absolutePath
+        }
+
+        private val NAME = if (System.getProperty("os.name").orEmpty().startsWith("Windows")) "adb.exe" else "adb"
     }
 }
