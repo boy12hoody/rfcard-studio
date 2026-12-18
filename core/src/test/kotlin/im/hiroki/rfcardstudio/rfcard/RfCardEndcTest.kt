@@ -102,14 +102,15 @@ class RfCardEndcTest {
     @Test
     fun donor0850MatchesPython() = assertMatchesPython(
         build(donor0850()), "expected/0542_0_res_endc_0850.dat", "expected/summary_endc_0850.json",
-        "70a1b017e95a37c7ea494837f463060a25fa3d31568027efc74fa0cfe82d2994",
+        "fc379d0ea4d172e5426e3f7c5bccdfe2d6da699d9b713e3494d930773217ade9",
     )
 
     @Test
     fun offLeavesTheLteBuildAsItWas() {
         // The lowered 0850 build (the one that ran on the phone on 2026-12-15, 92cdf39b…, had two rows that give two bands
-        // one receiver; without them it is this file).
-        assertEquals("b6938e3e681dfb530ec9b690f2dfe4edc7ff233ada29ddfab263f752c3295e19", sha256Hex(build(donor0850(), endc = false).efsRes!!))
+        // one receiver; without them, and since 2026-12-18 without the five UL CA sub-variants that put two bands on one
+        // transmit device, it is this file).
+        assertEquals("221160401bd1c08d88f1fc354ef1e136a2c5dc4bb9086d944a3ca296f081eae5", sha256Hex(build(donor0850(), endc = false).efsRes!!))
     }
 
     @Test
@@ -148,12 +149,12 @@ class RfCardEndcTest {
         val result = merged()
         assertMatchesPython(
             result, "expected/0542_0_res_merged.dat", "expected/summary_merged.json",
-            "0546f9cb4fedcde9653da02c46dba572f101c2f18c6c6de5c473d776b8e26a4f",
+            "328f54277a3e63db62166077db9a1e48783f83dac1164a68ceab754cd1f77335",
         )
         val summary = result.summary!!
-        assertEquals(184, summary.lteAfter)
+        assertEquals(179, summary.lteAfter)
         assertEquals(181, summary.endc!!.endcAfter)
-        assertEquals(mapOf("0850" to 38, "0552" to 11, "0680" to 3), summary.addedByDonor.filterValues { it > 0 })
+        assertEquals(mapOf("0850" to 33, "0552" to 13, "0680" to 1), summary.addedByDonor.filterValues { it > 0 })
         assertEquals(mapOf("0850" to 60, "0852" to 6, "0552" to 46, "0682" to 5), summary.endc!!.addedByDonor.filterValues { it > 0 })
         assertTrue(summary.endc!!.skippedDonors.isEmpty())
     }
@@ -218,6 +219,6 @@ class RfCardEndcTest {
         val endc = result.summary!!.endc!!
         assertEquals(1620, endc.endcBefore)
         assertEquals(1629, endc.endcAfter)
-        assertEquals("e3a458fd3496f73a494af393fae97a36ce13605eea04a9e8d9de5da513737409", sha256Hex(result.efsRes!!))
+        assertEquals("b1df37c1cbb08bfb68472395eea92c730246e5e7334d94897725f1690d445cff", sha256Hex(result.efsRes!!))
     }
 }

@@ -7,9 +7,33 @@ package im.hiroki.rfcardstudio.rfcard
  *
  * A route ID is a field 6.3 mapping (bg_info_idx, sr_rsrc_idx). The first index is a field 6.1 descriptor; the second
  * indexes field 5.31 (QSH trace 2026-12-15: LTE reads 5.31, NR 5.61; 5.32 counts 5.31). A 5.31 entry is an outer
- * field 1 holding an inner field 1 of 18 packed varints: v[2], v[4], v[6], v[8] are the RX0–3 sig_paths, v[10] and
- * v[12] TX0–1, 255 = unused. The sig_paths are the card's own numbering, so a donor's resource is never copied.
+ * field 1 holding an inner field 1 of 18 packed varints: the pairs at v[2], v[4], v[6], v[8] are the RX0–3 sig_paths
+ * and those at v[10] and v[12] TX0–1, each the path's low byte and then its high byte ([slotPath]); 255, 255 is an
+ * unused slot. The sig_paths are the card's own numbering, so a donor's resource is never copied.
  */
+
+/** Where a resource's sig_paths begin: four RX slots, then two TX slots, two values each. */
+internal val RX_SLOTS = 2 until 10 step 2
+internal val TX_SLOTS = 10 until 14 step 2
+internal val PATH_SLOTS = 2 until 14 step 2
+
+/** Whether the slot at [k] names a path: 255, 255 names none. */
+internal fun slotUsed(values: List<Int>, k: Int): Boolean = values[k] != 255 || values[k + 1] != 255
+
+/**
+ * The sig_path of the slot at [k]: two bytes, low first. Up to 1.4.8 only the low byte was taken for the path, and the
+ * high one for a value that goes with it. That reads the OnePlus 13's 0542 right, whose 201 paths end at 220, and no
+ * card with more: the OnePlus 15's 0305 has 418 paths up to 970, n41 transmits on 316 (60, 1) and B8 receives on 60
+ * (60, 0), and a translated n41 resource came out with B8's receive path for its TX (found 2026-12-18; a China
+ * OnePlus 15's modem crashed five times after such a build was written). The checks against the cmn looked up the
+ * low byte too, another path or none.
+ */
+internal fun slotPath(values: List<Int>, k: Int): Int = values[k] or (values[k + 1] shl 8)
+
+internal fun setSlotPath(values: MutableList<Int>, k: Int, path: Int) {
+    values[k] = path and 0xFF
+    values[k + 1] = path shr 8
+}
 
 /** LTE bands below 1 GHz (res_twca_routes.py LOW_BANDS): their path pairs do not count against a translated row. */
 val LOW_BANDS: Set<Int> = setOf(5, 8, 12, 13, 14, 17, 18, 19, 20, 26, 28, 29, 71)
@@ -78,11 +102,11 @@ fun resourceReceivers(values: List<Int>): Set<Int> {
 }
 
 /** The sig_paths a resource uses, RX then TX (res_twca_routes.py resource_paths). */
-fun resourcePaths(values: List<Int>): List<Int> = (2 until 14 step 2).map { values[it] }.filter { it != 255 }
+fun resourcePaths(values: List<Int>): List<Int> = PATH_SLOTS.filter { slotUsed(values, it) }.map { slotPath(values, it) }
 
 /** (RX paths, TX paths) (res_twca_routes.py resource_shape). */
 fun resourceShape(values: List<Int>): Pair<Int, Int> =
-    (2 until 10 step 2).count { values[it] != 255 } to (10 until 14 step 2).count { values[it] != 255 }
+    RX_SLOTS.count { slotUsed(values, it) } to TX_SLOTS.count { slotUsed(values, it) }
 
 fun descriptorBand(descriptor: ByteKey): Int = RfDescriptor.band(descriptor.bytes)
 
@@ -100,6 +124,25 @@ fun lnaPorts(cmnRaw: ByteArray): Map<Int, Set<Pair<Int, Int>>> {
             if (element.number != 2) continue
             val values = protobufFields(element.valueBytes).filter { it.wire == 0 }.associate { it.number to it.valueVarint.toInt() }
             if ((values[1] ?: 0) == 13) found.add((values[2] ?: 0) to (values[3] ?: 0))
+        }
+        ports[path] = found
+    }
+    return ports
+}
+
+/**
+ * sig_path → the envelope tracker outputs (device, port) on a transmit path's chain, type 2: one per transmit device
+ * ([RfCardEndc.Translator]'s trackers; res_twca_routes.py tracker_ports). Two bands that transmit in one row go
+ * through two of them, unless the base card's own rows pair those paths.
+ */
+fun trackerPorts(cmnRaw: ByteArray): Map<Int, Set<Pair<Int, Int>>> {
+    val ports = HashMap<Int, Set<Pair<Int, Int>>>()
+    for ((path, chain) in cmnPathChains(cmnRaw)) {
+        val found = HashSet<Pair<Int, Int>>()
+        for (element in protobufFields(chain)) {
+            if (element.number != 2) continue
+            val values = protobufFields(element.valueBytes).filter { it.wire == 0 }.associate { it.number to it.valueVarint.toInt() }
+            if ((values[1] ?: 0) == 2) found.add((values[2] ?: 0) to (values[3] ?: 0))
         }
         ports[path] = found
     }
@@ -168,6 +211,7 @@ class ResourceTranslator(
     baseRows: Map<Int, List<List<Int>>>,
     donorRows: Map<Int, List<List<Int>>>,
     private val baseLna: Map<Int, Set<Pair<Int, Int>>>,
+    private val baseTrackers: Map<Int, Set<Pair<Int, Int>>> = emptyMap(),
 ) {
     /** (band, donor path) → base path → votes. */
     private val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
@@ -181,8 +225,12 @@ class ResourceTranslator(
     /** Resource pairs that hold a PLL together on two bands of one base row ([resourceReceivers]); empty on every stock card. */
     private val sharedReceivers = HashSet<Pair<List<Int>, List<Int>>>()
 
-    /** sig_path → the value that follows it in the base card's own resources. */
-    private val associated = HashMap<Int, Int>()
+    /** TX path sets of two bands on one tracker output ([trackerPorts]) in a base row. */
+    private val sharedTx = HashSet<Pair<Set<Int>, Set<Int>>>()
+
+    private fun txPaths(values: List<Int>): Set<Int> = TX_SLOTS.filter { slotUsed(values, it) }.mapTo(HashSet()) { slotPath(values, it) }
+    private fun outputs(tx: Set<Int>): Set<Pair<Int, Int>> = tx.flatMapTo(HashSet()) { baseTrackers[it].orEmpty() }
+
     private val cache = HashMap<List<Int>, Translation>()
     private val lowerCache = HashMap<List<Int>, Lowered?>()
 
@@ -198,11 +246,12 @@ class ResourceTranslator(
                 for (b in baseIndexes) {
                     val bv = baseResources[b]
                     if (dv.subList(0, 2) != bv.subList(0, 2) || dv.subList(16, 18) != bv.subList(16, 18)) continue
-                    if ((2 until 14 step 2).any { (bv[it] == 255) != (dv[it] == 255) }) continue
-                    for (k in 2 until 14 step 2) {
-                        if (bv[k] == 255) continue
-                        val counter = votes.getOrPut(band to dv[k]) { HashMap() }
-                        counter[bv[k]] = (counter[bv[k]] ?: 0) + 1
+                    if (PATH_SLOTS.any { slotUsed(bv, it) != slotUsed(dv, it) }) continue
+                    for (k in PATH_SLOTS) {
+                        if (!slotUsed(bv, k)) continue
+                        val counter = votes.getOrPut(band to slotPath(dv, k)) { HashMap() }
+                        val path = slotPath(bv, k)
+                        counter[path] = (counter[path] ?: 0) + 1
                     }
                 }
             }
@@ -227,24 +276,27 @@ class ResourceTranslator(
                         sharedReceivers.add(a to b)
                         sharedReceivers.add(b to a)
                     }
+                    val ta = txPaths(a)
+                    val tb = txPaths(b)
+                    if (outputs(ta).any { it in outputs(tb) }) {
+                        sharedTx.add(ta to tb)
+                        sharedTx.add(tb to ta)
+                    }
                 }
             }
         }
-        val counts = HashMap<Int, HashMap<Int, Int>>()
-        for (values in baseResources) {
-            for (k in 2 until 14 step 2) {
-                if (values[k] == 255) continue
-                val counter = counts.getOrPut(values[k]) { HashMap() }
-                counter[values[k + 1]] = (counter[values[k + 1]] ?: 0) + 1
-            }
-        }
-        for ((path, counter) in counts) associated[path] = topPath(counter)
     }
 
     private inner class Option(val score: Int, val mismatches: Int, val pick: ResourcePick, val values: List<Int>) {
         val paths: List<Int> = resourcePaths(values)
         val inputs: Set<Pair<Int, Int>> = paths.flatMapTo(HashSet()) { baseLna[it].orEmpty() }
         val receivers: Set<Int> = resourceReceivers(values)
+        val tx: Set<Int> = txPaths(values)
+        val trackers: Set<Pair<Int, Int>> = outputs(tx)
+
+        /** Whether this and [other], on two bands of one row, transmit through one tracker output as no base row does. */
+        fun sharesTxWith(other: Option): Boolean =
+            trackers.any { it in other.trackers } && (tx to other.tx) !in sharedTx
 
         /** Whether this and [other], on two bands of one row, hold a receiver the base card never gives two bands. */
         fun sharesReceiverWith(other: Option): Boolean =
@@ -252,24 +304,21 @@ class ResourceTranslator(
     }
 
     private fun options(band: Int, dv: List<Int>): Pair<List<Option>?, String?> {
-        val slots = (2 until 14 step 2).filter { dv[it] != 255 }
-        for (k in slots) if (votes[band to dv[k]] == null) return null to "B$band sig_path ${dv[k]} has no base counterpart"
-        val tops = slots.associateWith { topPath(votes.getValue(band to dv[it])) }
+        val slots = PATH_SLOTS.filter { slotUsed(dv, it) }
+        for (k in slots) if (votes[band to slotPath(dv, k)] == null) return null to "B$band sig_path ${slotPath(dv, k)} has no base counterpart"
+        val tops = slots.associateWith { topPath(votes.getValue(band to slotPath(dv, it))) }
         val (rx, tx) = resourceShape(dv)
         val result = ArrayList<Option>()
         for (b in candidates[Triple(band, rx, tx)].orEmpty()) {
             val bv = baseResources[b]
-            val mismatches = slots.count { bv[it] !in votes.getValue(band to dv[it]) }
-            val score = slots.count { bv[it] == tops.getValue(it) } +
+            val mismatches = slots.count { slotPath(bv, it) !in votes.getValue(band to slotPath(dv, it)) }
+            val score = slots.count { slotPath(bv, it) == tops.getValue(it) } +
                 (if (bv.subList(0, 2) == dv.subList(0, 2)) 2 else 0) + (if (bv.subList(16, 18) == dv.subList(16, 18)) 1 else 0)
             result.add(Option(score, mismatches, ResourcePick.existing(b), bv))
         }
         if (result.none { it.mismatches == 0 }) {
             val values = dv.toMutableList()
-            for (k in slots) {
-                values[k] = tops.getValue(k)
-                values[k + 1] = associated[tops.getValue(k)] ?: dv[k + 1]
-            }
+            for (k in slots) setSlotPath(values, k, tops.getValue(k))
             result.add(Option(-1, 0, ResourcePick.new(values), values))
         }
         return result to null
@@ -321,7 +370,9 @@ class ResourceTranslator(
                         }
                         continue
                     }
-                    if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs } || left.sharesReceiverWith(option)) {
+                    if (left.paths.any { it in option.paths } || left.inputs.any { it in option.inputs } || left.sharesReceiverWith(option) ||
+                        left.sharesTxWith(option)
+                    ) {
                         clash = true
                         break
                     }

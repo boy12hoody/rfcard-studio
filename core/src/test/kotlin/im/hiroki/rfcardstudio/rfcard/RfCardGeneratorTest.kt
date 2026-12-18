@@ -216,7 +216,7 @@ class RfCardGeneratorTest {
         assertEquals(null, rejected.getValue(613).status)
         assertEquals("the base card already has it", rejected.getValue(613).reason)
         assertEquals(MatchStatus.NO_MATCH, rejected.getValue(1032).status)
-        assertEquals("B13 sig_path 22 has no base counterpart", rejected.getValue(1033).reason)
+        assertEquals("B13 sig_path 278 has no base counterpart", rejected.getValue(1033).reason)
         assertEquals("B2 sig_path 46 has no base counterpart", rejected.getValue(1034).reason)
         assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "41C-28A-3A", "41C-3A-1A", "7A-3C-1A", "48A", "40D", "13A-2A"), result.unbuiltTargets)
     }
@@ -310,10 +310,11 @@ class RfCardGeneratorTest {
         // 28A-7A-3A from donor 0850 (B28 PCell, B3 on 35/38/41/43, B7 on 56/59). FET configured it and the modem
         // crash-looped: trm_rf_alloc.cpp:1696 RF alloc returned FALSE for bands 0x8000044. With donor 0850 the build
         // must be the one that ran clean on the phone before (EFS f218c1d7…, 162 LTE combos), without that combo, and since
-        // 2026-12-16 without the one record whose row gave two bands one receiver (161).
+        // 2026-12-16 without the one record whose row gave two bands one receiver (161), and since 2026-12-18 without
+        // the five UL CA sub-variants whose two bands transmitted through one tracker output (156).
         val result = RfCardGenerator.generate(card("0542"), fixture("mbn-all/rf_config_0850_0_0.mbn"), all, ulCa = true)
-        assertEquals("4149fd684988e3dec820fe72505ecf3b7b3a118f214c313890002201533fd04b", sha256Hex(result.efsRes!!))
-        assertEquals(161, result.summary!!.lteAfter)
+        assertEquals("b1985553e33ab640e9771da3932ed78d428486889e93054bd325be18db68b490", sha256Hex(result.efsRes!!))
+        assertEquals(156, result.summary!!.lteAfter)
         assertEquals(listOf("8A-7A-7A-3A-3A", "7A-7A-3A-3A-1A", "7A-3C-1A", "28A-7A-3A", "28A-7A-1A", "28A-7A"), result.unbuiltTargets)
         // No built row pairs B7 with anything but what stock 0542 pairs it with: B7 is in none of them.
         assertTrue(result.summary!!.targets.keys.none { "7A" in it })
@@ -337,9 +338,9 @@ class RfCardGeneratorTest {
     fun loweredMimoWithDonor0850MatchesPython() {
         val result = RfCardGenerator.generate(card("0542"), fixture("mbn-all/rf_config_0850_0_0.mbn"), all, ulCa = true, lowerMimo = true)
         assertArrayEquals(fixture("expected/0542_0_res_lowered_0850.dat"), result.efsRes!!)
-        assertEquals("b6938e3e681dfb530ec9b690f2dfe4edc7ff233ada29ddfab263f752c3295e19", sha256Hex(result.efsRes!!))
+        assertEquals("221160401bd1c08d88f1fc354ef1e136a2c5dc4bb9086d944a3ca296f081eae5", sha256Hex(result.efsRes!!))
         assertSummary("expected/summary_lowered_0850.json", result)
-        assertEquals(170, result.summary!!.lteAfter)
+        assertEquals(165, result.summary!!.lteAfter)
         assertEquals(9, result.summary!!.loweredRecords)
     }
 

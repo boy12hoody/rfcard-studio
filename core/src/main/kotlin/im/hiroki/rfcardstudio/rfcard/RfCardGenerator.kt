@@ -231,7 +231,7 @@ object RfCardGenerator {
         val records: List<ByteKey> = rrcRecords(raw)
         val translator = ResourceTranslator(
             base.resources, index.descriptors, index.mappings, resources,
-            base.tables.descriptors, base.tables.mappings, base.rows, index.rows, base.lna,
+            base.tables.descriptors, base.tables.mappings, base.rows, index.rows, base.lna, base.trackers,
         )
     }
 
@@ -240,6 +240,7 @@ object RfCardGenerator {
         val rows: LinkedHashMap<Int, List<List<Int>>>,
         val resources: List<List<Int>>,
         val lna: Map<Int, Set<Pair<Int, Int>>>,
+        val trackers: Map<Int, Set<Pair<Int, Int>>>,
     )
 
     /**
@@ -332,7 +333,7 @@ object RfCardGenerator {
             baseRows = routeFields(base.raw)
             baseResources = lteResources(base.raw)
             baseLna = lnaPorts(cardCmn(base))
-            val shared = BaseTables(baseTables, baseRows, baseResources, baseLna)
+            val shared = BaseTables(baseTables, baseRows, baseResources, baseLna, trackerPorts(cardCmn(base)))
             val donorRaws = donors.map { (card, mbn) -> card to readCard(mbn).raw }
             targets = wanted ?: donorRaws.flatMap { comboKeys(it.second) }.distinct()
             fiveGRaws = fiveGOnly.map { (card, bytes) -> card to if (RfCardMbn.isMbn(bytes)) readCard(bytes).raw else bytes }

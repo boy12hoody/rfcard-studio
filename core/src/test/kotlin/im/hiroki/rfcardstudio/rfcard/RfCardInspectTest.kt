@@ -31,7 +31,7 @@ class RfCardInspectTest {
         assertEquals(InPlace.Half, RfCardInspect.inPlace(null, cmn, res, cmn))
         assertEquals(InPlace.Stock, RfCardInspect.inPlace(res, cmn, res, cmn))
         val modified = RfCardInspect.inPlace(merged, cmn, res, cmn) as InPlace.Modified
-        assertEquals(RfCardInspect.Counts(184, 181, 65), modified.contents.counts)
+        assertEquals(RfCardInspect.Counts(179, 181, 65), modified.contents.counts)
         assertEquals(2, modified.contents.lte.single { it.name == "8A-7A-7A-3A-3A" }.variants)
         // With UL on B7 only: on B3 it would transmit on the device n78 does (0542 has no such row of its own).
         assertEquals(1, modified.contents.endc.single { it.name == "7A-3A+n78A" }.variants)

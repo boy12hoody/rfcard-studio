@@ -131,8 +131,8 @@ object RfCardEndc {
         return values
     }
 
-    internal fun rxPaths(values: List<Int>): List<Int> = (2 until 10 step 2).map { values[it] }.filter { it != 255 }
-    private fun txPaths(values: List<Int>): List<Int> = (10 until 14 step 2).map { values[it] }.filter { it != 255 }
+    internal fun rxPaths(values: List<Int>): List<Int> = RX_SLOTS.filter { slotUsed(values, it) }.map { slotPath(values, it) }
+    private fun txPaths(values: List<Int>): List<Int> = TX_SLOTS.filter { slotUsed(values, it) }.map { slotPath(values, it) }
 
     private fun compareBytes(a: ByteKey, b: ByteKey): Int {
         val x = a.bytes
@@ -458,7 +458,6 @@ object RfCardEndc {
     internal class Translator(val stock: Card, donor: Card, cmnRaw: ByteArray) {
         private val cmn = cmnPaths(cmnRaw)
         val votes = HashMap<Pair<Int, Int>, HashMap<Int, Int>>()
-        val associated = HashMap<Int, Int>()
         val pairs = HashSet<Long>()
         val mixedSwitches = HashSet<Pair<Int, Int>>()
 
@@ -510,10 +509,11 @@ object RfCardEndc {
                         for ((b, d) in baseSorted.zip(donorSorted)) {
                             for ((bv, dv) in b.resources.zip(d.resources)) {
                                 if (bv.subList(0, 2) != dv.subList(0, 2) || bv.subList(16, 18) != dv.subList(16, 18)) continue
-                                for (k in 2 until 14 step 2) {
-                                    if (bv[k] != 255 && dv[k] != 255) {
-                                        val counter = votes.getOrPut(b.band to dv[k]) { HashMap() }
-                                        counter[bv[k]] = (counter[bv[k]] ?: 0) + weight
+                                for (k in PATH_SLOTS) {
+                                    if (slotUsed(bv, k) && slotUsed(dv, k)) {
+                                        val counter = votes.getOrPut(b.band to slotPath(dv, k)) { HashMap() }
+                                        val path = slotPath(bv, k)
+                                        counter[path] = (counter[path] ?: 0) + weight
                                     }
                                 }
                             }
@@ -521,16 +521,6 @@ object RfCardEndc {
                     }
                 }
             }
-            val counts = HashMap<Int, HashMap<Int, Int>>()
-            for (values in stock.r31 + stock.r61) {
-                for (k in 2 until 14 step 2) {
-                    if (values[k] != 255) {
-                        val counter = counts.getOrPut(values[k]) { HashMap() }
-                        counter[values[k + 1]] = (counter[values[k + 1]] ?: 0) + 1
-                    }
-                }
-            }
-            counts.forEach { (path, counter) -> associated[path] = topPath(counter) }
             val endcUse = HashMap<List<Int>, HashSet<Int>>()
             val otherUse = HashMap<List<Int>, HashSet<Int>>()
             val ownSets = HashMap<List<Int>, HashSet<List<Int>>>()
@@ -574,7 +564,7 @@ object RfCardEndc {
                                         sharedReceivers.add(va to vc)
                                         sharedReceivers.add(vc to va)
                                     }
-                                    if (a.ul && c.ul && trackers(va).any { it in trackers(vc) }) {
+                                    if (trackers(va).any { it in trackers(vc) }) {
                                         sharedTx.add(txPaths(va).toSet() to txPaths(vc).toSet())
                                         sharedTx.add(txPaths(vc).toSet() to txPaths(va).toSet())
                                     }
@@ -601,6 +591,10 @@ object RfCardEndc {
          * rfm device 12 (B3's path 46, n78's 141) and output 1 device 13 (B3's 45, B7's 61, B8's 66), as traced on
          * 2026-12-17. B3 on 46 with n78 on 141 crashed the modem: rf_nr5g_scout_cfg.c:1287 slot already taken, rfm_dev 12.
          * Stock rows have two UL bands on one output only for a few pairs ([sharedTx]), and never on 0542.
+         * A band transmits when its resource has a TX path, whatever its descriptor says: in an NR-CA or LTE row with
+         * two uplinks only the first carries direction code 2. On the OnePlus 15's 0305 output 0 is n41's 316 and 882
+         * and n79's 496, output 1 n41's 319 and n28's 106; its own rows put n41 on 319 next to n79 and on 316 next to
+         * n28, and a translated n41 + n79 row with 882 and 496 went unseen while only code 2 counted (2026-12-18).
          */
         private fun trackers(values: List<Int>): Set<Pair<Int, Int>> = txPaths(values).flatMapTo(HashSet()) { cmn[it]?.trackers ?: emptySet() }
 
@@ -614,13 +608,11 @@ object RfCardEndc {
         private fun translateValues(comp: Comp, donorValues: List<Int>): Pair<List<Int>?, String?> {
             val values = donorValues.toMutableList()
             val tag = tagOf(comp.tech, comp.band)
-            for (k in 2 until 14 step 2) {
-                if (values[k] == 255) continue
-                val counter = votes[comp.band to values[k]]
-                if (counter.isNullOrEmpty()) return null to "$tag sig_path ${values[k]} has no base counterpart"
-                val path = topPath(counter)
-                values[k] = path
-                values[k + 1] = associated[path] ?: values[k + 1]
+            for (k in PATH_SLOTS) {
+                if (!slotUsed(values, k)) continue
+                val counter = votes[comp.band to slotPath(values, k)]
+                if (counter.isNullOrEmpty()) return null to "$tag sig_path ${slotPath(values, k)} has no base counterpart"
+                setSlotPath(values, k, topPath(counter))
             }
             val layers = RfDescriptor.rxLayers(comp.descriptor.bytes)
             val rx = rxPaths(values)
@@ -654,7 +646,7 @@ object RfCardEndc {
             if (resourceReceivers(va).any { it in resourceReceivers(vc) } && (va to vc) !in sharedReceivers) {
                 return "$label hold one receiver"
             }
-            if (a.ul && c.ul && trackers(va).any { it in trackers(vc) } && (txPaths(va).toSet() to txPaths(vc).toSet()) !in sharedTx) {
+            if (trackers(va).any { it in trackers(vc) } && (txPaths(va).toSet() to txPaths(vc).toSet()) !in sharedTx) {
                 return "$label transmit on one device"
             }
             val ra = rxPaths(va)

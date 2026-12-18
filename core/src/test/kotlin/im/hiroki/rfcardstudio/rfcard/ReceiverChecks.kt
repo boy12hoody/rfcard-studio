@@ -10,16 +10,21 @@ package im.hiroki.rfcardstudio.rfcard
  *   rf_nr5g_scout_cfg.c:1287);
  * - two carriers of one band share some receivers but not all ([RfCardEndc.receiverRelation]);
  * - the carriers of a contiguous NR component share any receiver, or the component has no resource list;
- * - a resource names a receiver that none of the phone's cards ([phoneCards], the base card alone if left out) does, or two bands with UL transmit through one envelope
+ * - a resource names a receiver that none of the phone's cards ([phoneCards], the base card alone if left out) does, or two bands with a TX path transmit through one envelope
  *   tracker output of the base's cmn ([baseCmn]) on paths no stock row pairs so (each crashed the OnePlus 13's modem
- *   on 2026-12-17: get_channel_based_rx_alloc, and rf_nr5g_scout_cfg.c:1287 again).
+ *   on 2026-12-17: get_channel_based_rx_alloc, and rf_nr5g_scout_cfg.c:1287 again);
+ * - a path ([slotPath], both bytes) is not one the base card's own rows give that band in that direction: read by its low
+ *   byte alone, the OnePlus 15's n41 came out transmitting on 60, B8's receive path, for 316 (2026-12-18).
  *
  * Empty for a build that keeps them.
  */
 internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: ByteArray? = null, phoneCards: Set<Int> = receiversOf(baseRaw)): List<String> {
     val paths = baseCmn?.let(RfCardEndc::cmnPaths).orEmpty()
-    fun tx(v: List<Int>) = listOf(v[10], v[12]).filter { it != 255 }.toSet()
-    fun oneDevice(a: RfCardEndc.Comp, va: List<Int>, c: RfCardEndc.Comp, vc: List<Int>) = a.ul && c.ul &&
+    fun tx(v: List<Int>) = TX_SLOTS.filter { slotUsed(v, it) }.map { slotPath(v, it) }.toSet()
+    /** (technology, band, is TX) → the paths the base card's own rows have there. */
+    val ownPaths = HashMap<Triple<Int, Int, Boolean>, HashSet<Int>>()
+    fun slots(v: List<Int>) = PATH_SLOTS.filter { slotUsed(v, it) }.map { (it >= TX_SLOTS.first) to slotPath(v, it) }
+    fun oneDevice(a: RfCardEndc.Comp, va: List<Int>, c: RfCardEndc.Comp, vc: List<Int>) =
         tx(va).flatMap { paths[it]?.trackers.orEmpty() }.any { out -> tx(vc).any { out in paths[it]?.trackers.orEmpty() } }
     val stockTx = HashSet<Set<Set<Int>>>()
 
@@ -31,6 +36,7 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: B
     for (table in base.rows.values) {
         for (row in table) {
             val comps = base.components(row)
+            for (c in comps) for (v in c.resources) for ((isTx, path) in slots(v)) ownPaths.getOrPut(Triple(c.tech, c.band, isTx)) { HashSet() }.add(path)
             for (i in comps.indices) for (j in i + 1 until comps.size) {
                 val a = comps[i]
                 val c = comps[j]
@@ -51,6 +57,11 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: B
             for (c in comps) {
                 if (c.contiguous && c.resources.isEmpty()) out.add("$number/$index: n${c.band} contiguous without a resource list")
                 for (v in c.resources) if (resourceReceivers(v).any { it !in phoneCards }) out.add("$number/$index: ${tag(c, v)} is not a receiver of this phone")
+                for (v in c.resources) for ((isTx, path) in slots(v)) {
+                    if (path !in ownPaths[Triple(c.tech, c.band, isTx)].orEmpty()) {
+                        out.add("$number/$index: ${tag(c, v)} ${if (isTx) "TX" else "RX"} path $path is not one of the card's own for the band")
+                    }
+                }
                 for (i in c.resources.indices) for (j in i + 1 until c.resources.size) {
                     if (shares(c.resources[i], c.resources[j])) out.add("$number/$index: ${tag(c, c.resources[i])} + ${tag(c, c.resources[j])} (contiguous)")
                 }

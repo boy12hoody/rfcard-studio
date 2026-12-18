@@ -20,7 +20,7 @@ import java.util.Base64
 class RfCardDonorTest {
 
     private companion object {
-        const val EVERY_COMBO_SHA256 = "a1fabc43f0c860e384d59b6849c2d1cb602b9f619f4512c79033f44528fa2885"
+        const val EVERY_COMBO_SHA256 = "880cae77d9a01c1d681f2a03d1f2ef0e8b7aa2336836a5b70c12e0b468f03e3a"
     }
 
     private fun fixtures(): Path {
@@ -123,7 +123,7 @@ class RfCardDonorTest {
         val merged = choice.merged!!.result
         val summary = merged.summary!!
         assertEquals("0850", choice.best!!.card)
-        assertEquals(132 to 783, summary.lteBefore to summary.lteAfter)
+        assertEquals(132 to 761, summary.lteBefore to summary.lteAfter)
         assertEquals(64 to 434, summary.endc!!.endcBefore to summary.endc!!.endcAfter)
         assertEquals(emptyList<String>(), merged.missingTargets)
         assertEquals(EVERY_COMBO_SHA256, sha256Hex(merged.efsRes!!))
