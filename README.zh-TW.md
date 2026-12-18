@@ -79,7 +79,8 @@ App 有繁體中文、简体中文、日本語和 English，沒有要求任何�
 | 寫入 | 在 `/rfc/` 寫入一個測試檔，讀回、同步、再刪除，兩種連線都通過。視窗還沒有把卡片的覆寫檔實際寫進手機 |
 | 視窗 | 經 adb 讀到這支手機：卡 0542、43 張卡，以及 Android App 寫入的覆寫檔（LTE CA 783、EN-DC 530、NR-CA 2,035） |
 | 免 root | 測試時是用 root 把 DIAG 介面開出來的（`setprop sys.usb.config diag,adb`），之後的操作都沒用到 root。這版韌體執行 `adb reboot ftm` 後，螢幕顯示已進入 AT 電流測試，但開機模式的屬性仍是 normal，USB 也沒有出現 DIAG 介面；在那個狀態下，沒有 root 的 shell 能不能把 USB 切成 diag，還沒試過（這支手機的 adb shell 本身就是 root）。XDA 上有人回報 OnePlus 15 的新韌體已經進不了這個模式。所以沒有 root 的手機開不開得出 DIAG 介面，要看韌體 |
-| Windows、Linux、序列埠 | 還沒測過 |
+| Windows、Linux | 還沒接手機測過。Desktop workflow 會在 Windows、macOS、Linux 各打包一份並啟動打包好的程式：列得出 USB 介面和序列埠，能向 adb 查詢手機，內附的 adb 也能執行 |
+| 序列埠 | 還沒測過 |
 
 ## 運作原理
 

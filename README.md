@@ -133,7 +133,8 @@ What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 05
 | Writing | A probe file under `/rfc/` written, read back, synced and removed again, both ways. The window has not written a card's pair to a phone yet |
 | The window | Read this phone through adb: card 0542, 43 cards, and the pair the Android app wrote (783 LTE CA, 530 EN-DC, 2,035 NR-CA) |
 | Without root | The DIAG interface was switched on with root for the test (`setprop sys.usb.config diag,adb`); from there on nothing used root. On this firmware `adb reboot ftm` brought up a screen saying the AT current test had been entered, yet the boot mode still read normal and USB showed no DIAG interface; whether a shell without root can switch it on there was not tried (this phone's shell is root). People report that newer OnePlus 15 firmware no longer enters the mode at all. So whether a phone without root can show its DIAG interface depends on its firmware |
-| Windows, Linux, serial ports | Not tried |
+| Windows, Linux | No phone was tried there. The Desktop workflow builds the package on Windows, macOS and Linux and starts what it built: the program lists the USB interfaces and serial ports, asks adb for its phones and runs the adb that came with it |
+| Serial ports | Not tried |
 
 ## Building
 

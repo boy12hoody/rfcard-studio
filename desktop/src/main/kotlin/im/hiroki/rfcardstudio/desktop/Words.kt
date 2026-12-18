@@ -270,8 +270,8 @@ internal class Words(val hant: Boolean, private val windows: Boolean = System.ge
     val about = t("About", "關於")
     fun aboutVersion(version: String) = t("Version $version", "版本 $version")
     val aboutTested = t(
-        "Tried on macOS with one phone: a OnePlus 13 with RF card 0542. Windows and Linux builds have not been tried yet. Whether a network uses the added combos is up to the carrier.",
-        "目前只在 macOS 搭配一支手機試過：OnePlus 13，RF card 0542。Windows 和 Linux 版還沒有實際測過。網路會不會用到新增的組合，由電信業者決定。",
+        "Tried on macOS with one phone: a OnePlus 13 with RF card 0542. The Windows and Linux builds start and find their parts, but no phone has been tried with them. Whether a network uses the added combos is up to the carrier.",
+        "目前只在 macOS 搭配一支手機試過：OnePlus 13，RF card 0542。Windows 和 Linux 版確認過能啟動、找得到各個元件，但還沒接手機測過。網路會不會用到新增的組合，由電信業者決定。",
     )
     val aboutLicense = t(
         "Free software under the GNU GPL v3.0, with no warranty.",
