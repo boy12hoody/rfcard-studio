@@ -200,6 +200,8 @@ class RfCardDonorTest {
 
     /** Runs the app's listing with sh against a copy of the mounts below [root]. */
     private fun listed(root: java.io.File, vararg files: String): List<String> {
+        // The script is the phone's: it wants sh and paths as a phone has them, which a Windows computer has not.
+        org.junit.Assume.assumeFalse("needs sh and Unix paths", System.getProperty("os.name").orEmpty().startsWith("Windows"))
         for (file in files) java.io.File(root, file).apply { parentFile!!.mkdirs(); writeText("x") }
         val script = RfCardPhone.listScript(RfCardPhone.CARD_DIR, "rf_config_*_0_0*.mbn", "-name 'rf_config_*_0_0*.mbn'")
         val process = ProcessBuilder("sh", "-c", script.replace("/vendor/", "$root/vendor/")).start()
