@@ -97,7 +97,7 @@ fun StudioScreen(model: StudioViewModel) {
         Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
             if (phone == null) {
                 Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
-                    state.notice?.let { NoticeCard(it, model::dismissNotice) }
+                    state.notice?.let { NoticeCard(it, state.report, idle, model::saveReport, model::dismissNotice) }
                     state.legacy?.let { LegacyPanel(it, idle, model) }
                 }
             } else Phone(state, phone, model)
@@ -174,7 +174,7 @@ private fun Phone(state: UiState, phone: Phone, model: StudioViewModel) {
     val pinControls = LocalConfiguration.current.screenHeightDp / LocalDensity.current.fontScale >= 540f
     LaunchedEffect(state.preview, state.notice) { if (state.preview != null || state.notice != null) list.animateScrollToItem(0) }
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-        state.notice?.let { item(key = "notice") { NoticeCard(it, model::dismissNotice, Modifier.padding(bottom = 12.dp)) } }
+        state.notice?.let { item(key = "notice") { NoticeCard(it, state.report, state.step == null, model::saveReport, model::dismissNotice, Modifier.padding(bottom = 12.dp)) } }
         item(key = "card") {
             val warn = preview == null && (place == InPlace.Half || place == InPlace.Unreadable)
             CardFace(
@@ -278,7 +278,7 @@ private fun Action(text: Int, enabled: Boolean = true, quiet: Boolean = false, o
 }
 
 @Composable
-internal fun NoticeCard(notice: Notice, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NoticeCard(notice: Notice, report: ReportDone?, idle: Boolean, onReport: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val failed = notice is Notice.Failed
     val colors = MaterialTheme.colorScheme
     val on = if (failed) colors.onErrorContainer else colors.onSecondaryContainer
@@ -300,9 +300,35 @@ internal fun NoticeCard(notice: Notice, onClose: () -> Unit, modifier: Modifier 
                     if (notice.detail.isNotEmpty()) SelectionContainer { Text(notice.detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
                 }
             }
-            TextButton(onClose, Modifier.align(Alignment.End), colors = ButtonDefaults.textButtonColors(contentColor = on)) { Text(stringResource(R.string.close)) }
+            // What went wrong goes into a file to send: the lines above are gone once this is closed.
+            val reportable = notice is Notice.Failed || (notice as Notice.Done).crashes.isNotEmpty()
+            if (reportable && report != null) ReportResult(report, on)
+            Row(Modifier.align(Alignment.End)) {
+                if (reportable) TextButton(onReport, enabled = idle, colors = ButtonDefaults.textButtonColors(contentColor = on)) { Text(stringResource(R.string.report_save)) }
+                TextButton(onClose, colors = ButtonDefaults.textButtonColors(contentColor = on)) { Text(stringResource(R.string.close)) }
+            }
         }
     }
+}
+
+/** Where the report was saved, with a way to send it; or why it was not saved. */
+@Composable
+internal fun ReportResult(report: ReportDone, color: androidx.compose.ui.graphics.Color) {
+    val saved = report.saved
+    if (saved == null) {
+        Text(stringResource(R.string.report_failed, report.problem), style = MaterialTheme.typography.bodyMedium, color = color)
+        return
+    }
+    val context = LocalContext.current
+    Text(stringResource(R.string.report_saved, saved.name), style = MaterialTheme.typography.bodyMedium, color = color)
+    TextButton(
+        {
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
+                .putExtra(android.content.Intent.EXTRA_STREAM, saved.uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { context.startActivity(android.content.Intent.createChooser(send, null)) }
+        },
+        colors = ButtonDefaults.textButtonColors(contentColor = color),
+    ) { Text(stringResource(R.string.report_send)) }
 }
 
 /** The reasons sub-variants were left out for, each with how many, most first. */

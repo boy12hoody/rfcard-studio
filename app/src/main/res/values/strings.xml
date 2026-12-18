@@ -26,6 +26,12 @@
     <string name="range_high">2.3–2.7 GHz</string>
     <string name="range_c_band">3.3 GHz and up</string>
     <string name="options">Combo options</string>
+    <string name="report_title">Report a problem</string>
+    <string name="report_note">When the modem crashes or a band will not connect, save a report and send it with what you saw. It holds why the modem crashed, the phone\'s model and firmware, the bands it is on and the combos written. No IMEI, phone number or cell identity.</string>
+    <string name="report_save">Save a report</string>
+    <string name="report_saved">Report saved in Download/RFCardStudio: %1$s</string>
+    <string name="report_send">Send it</string>
+    <string name="report_failed">The report could not be saved: %1$s</string>
     <string name="about">About</string>
     <string name="close">Close</string>
     <string name="cancel">Cancel</string>

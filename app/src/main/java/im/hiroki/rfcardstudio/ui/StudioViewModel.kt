@@ -5,6 +5,7 @@ import android.os.Build
 import im.hiroki.rfcardstudio.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import im.hiroki.rfcardstudio.modem.Chip
+import im.hiroki.rfcardstudio.modem.DiagnosticReport
 import im.hiroki.rfcardstudio.modem.PhoneCards
 import im.hiroki.rfcardstudio.modem.ModemCrashes
 import im.hiroki.rfcardstudio.modem.ModemHelper
@@ -173,7 +174,12 @@ data class UiState(
     val subbandCheck: SubbandCheckDone? = null,
     /** The upper B28 channels; null where [Subband.secondaryOnly] does not hold. */
     val channels: UpperB28.Channels? = null,
+    /** The last report saved ([StudioViewModel.saveReport]), or why it was not. */
+    val report: ReportDone? = null,
 )
+
+/** A report in Download/RFCardStudio ([DiagnosticReport]); [problem] instead when it could not be saved. */
+class ReportDone(val saved: DiagnosticReport.Saved?, val problem: String = "")
 
 class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private val backups = PartitionBackups(app)
@@ -600,18 +606,101 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         run(Step.RESTARTING) { finish(phone, Notice.What.RESTARTED, true) }
     }
 
+    /** What the last restart came to, for a report made after its notice is closed. */
+    private var lastRestart = ""
+
     /** Restarts the modem where the kernel restarts it alone, then reads the state again. */
     private fun finish(phone: Phone, what: Notice.What, synced: Boolean) {
         current.update { it.copy(restartDue = true) }
         var crashes = emptyList<String>()
         if (phone.restartsModem) {
             at(Step.RESTARTING)
-            crashes = ModemRestart.run(app)
+            val began = System.currentTimeMillis()
+            crashes = try {
+                ModemRestart.run(app)
+            } catch (failure: StudioError) {
+                lastRestart = "${DiagnosticReport.time(began)} $what: ${failure.kind} ${failure.detail}"
+                throw failure
+            }
+            lastRestart = "${DiagnosticReport.time(began)} $what: the modem crashed by itself ${crashes.size} times, then stayed up" +
+                crashes.joinToString("") { "\n    $it" }
             current.update { it.copy(restartDue = false) }
         }
         at(Step.CHECKING)
         lookPatiently(restarted = phone.restartsModem)
         current.update { it.copy(choice = null, preview = null, notice = Notice.Done(what, phone.restartsModem, synced, crashes)) }
+    }
+
+    /**
+     * Saves [DiagnosticReport] and leaves the notice shown as it is: it is asked for from there. Reads the kernel's log,
+     * OPLUS's record and telephony's state; of the modem, only what was read before, since it may not be answering.
+     */
+    fun saveReport() {
+        if (current.getAndUpdate { if (it.step != null) it else it.copy(step = Step.SAVING, report = null) }.step != null) return
+        work.launch {
+            val done = try {
+                val state = current.value
+                val files = LinkedHashMap<String, ByteArray>()
+                state.phone?.let { phone ->
+                    phone.res?.let { files[RfCardPhone.resPath(phone.card).substringAfterLast('/')] = it }
+                    phone.cmn?.let { files[RfCardPhone.cmnPath(phone.card).substringAfterLast('/')] = it }
+                }
+                ReportDone(DiagnosticReport.save(app, reportText(state), files))
+            } catch (failure: Exception) {
+                ReportDone(null, failure.message ?: failure.javaClass.simpleName)
+            }
+            current.update { it.copy(step = null, report = done) }
+        }
+    }
+
+    private fun reportText(state: UiState): String = buildString {
+        fun sha(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        fun counts(c: RfCardInspect.Counts) = "LTE CA ${c.lte}, EN-DC ${c.endc}, NR-CA ${c.nrca}"
+        val now = System.currentTimeMillis()
+        appendLine("RFCard Studio ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT}) report, ${DiagnosticReport.time(now)}")
+        appendLine("No IMEI, phone number or cell identity is in this file or beside it.")
+        appendLine()
+        appendLine("Phone: ${Build.MANUFACTURER} ${PhoneHardware.model()} (firmware model ${Build.MODEL}, device ${Build.DEVICE}, project ${PhoneHardware.project() ?: "?"})")
+        appendLine("Firmware: ${Build.DISPLAY}, Android ${Build.VERSION.RELEASE}")
+        appendLine("Baseband: ${Build.getRadioVersion().orEmpty()}")
+        appendLine("Chip: ${PhoneHardware.property("ro.soc.model") ?: "?"}")
+        val phone = state.phone
+        if (phone == null) {
+            appendLine("Card: not read" + (state.legacy?.let { " (SM8650 cards, base ${it.base})" } ?: ""))
+        } else {
+            appendLine("Card: ${phone.card}, as shipped ${counts(phone.stock.counts)}")
+            val inPlace = when (val p = phone.inPlace) {
+                is RfCardInspect.InPlace.Modified -> "modified, ${counts(p.contents.counts)}"
+                else -> p.toString()
+            }
+            appendLine("Override in place: $inPlace")
+            phone.res?.let { appendLine("  res ${it.size} bytes, sha256 ${sha(it)}") }
+            phone.cmn?.let { appendLine("  cmn ${it.size} bytes, sha256 ${sha(it)}${if (it.contentEquals(phone.stockCmn)) " (the card's own)" else ""}") }
+            appendLine("Modem restarts alone: ${phone.restartsModem}; a restart is due: ${state.restartDue}")
+            appendLine("Built-in 5G combos fit this phone: ${phone.builtInPack != null}")
+            phone.subband?.let { appendLine("Sub-bands: module ${it.module?.state ?: "none"}, in place ${it.inPlace}, source ${it.donor ?: "none"}, unsupported ${it.unsupported ?: "no"}") }
+        }
+        appendLine("Switches: ${state.options}")
+        state.channels?.let { appendLine("Upper B28 channels: wanted ${it.wanted}, as main carrier ${it.main}") }
+        appendLine()
+        appendLine("Last restart by this app: ${lastRestart.ifEmpty { "none since the app was opened" }}")
+        when (val notice = state.notice) {
+            is Notice.Failed -> appendLine("Notice shown: failed, ${notice.kind} ${notice.detail}")
+            is Notice.Done -> appendLine("Notice shown: ${notice.what}, synced ${notice.synced}, crashes ${notice.crashes.size}")
+            null -> {}
+        }
+        appendLine()
+        appendLine("Kernel log, crashed processors (its clock now: ${DiagnosticReport.uptime()} s):")
+        DiagnosticReport.kernelLines().ifEmpty { listOf("none") }.forEach { appendLine("  $it") }
+        appendLine()
+        appendLine("OPLUS record of modem crashes, the last forty:")
+        DiagnosticReport.history().takeLast(40).let { rows ->
+            if (rows.isEmpty()) appendLine("  none, or not kept on this firmware")
+            rows.forEach { appendLine("  ${DiagnosticReport.time(it.at)}  ${it.reason}") }
+        }
+        appendLine()
+        appendLine("Networks (SIM operators ${PhoneHardware.property("gsm.sim.operator.numeric") ?: "?"}, registered on ${PhoneHardware.property("gsm.operator.numeric") ?: "?"}, ${PhoneHardware.property("gsm.network.type") ?: "?"}):")
+        DiagnosticReport.radio().ifEmpty { listOf("not read") }.forEach { appendLine("  $it") }
     }
 
     /**

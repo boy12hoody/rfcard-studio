@@ -52,6 +52,11 @@ You need root (Magisk, KernelSU or APatch), a Qualcomm modem and Android 12 or l
 
 To go back: settings (top right) → **Remove the override**.
 
+**When something goes wrong.** If the modem crashes after a write, the notice says how often and why, in the modem's own
+words. From 1.4.8 **Save a report**, on that notice and at the end of settings, puts a zip in `Download/RFCardStudio` that can
+be sent as it is: why the modem crashed (the kernel's log, and on OPLUS firmware its own record, which outlasts a restart),
+the phone's model and firmware, the bands it is on, and the override in place. No IMEI, phone number or cell identity.
+
 **B28's upper half (28B) on China models.** On the China OnePlus 13 it receives but cannot transmit, so the app offers it as a
 secondary carrier only, and tells the modem not to settle on the operator's channels there. From 1.4.4 the main antenna
 receives 28B too, through band 20's port (measured on the China OnePlus 13; the China OnePlus 15 gets the same, untested), and

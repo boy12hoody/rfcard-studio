@@ -83,6 +83,12 @@ internal fun SettingsSheet(state: UiState, idle: Boolean, model: StudioViewModel
                 }
             }
             HorizontalDivider()
+            Part(R.string.report_title) {
+                Quiet(stringResource(R.string.report_note))
+                Outlined(R.string.report_save, idle, model::saveReport)
+                state.report?.let { ReportResult(it, MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            HorizontalDivider()
             About()
         }
     }

@@ -25,6 +25,12 @@
     <string name="range_high">2.3–2.7 GHz</string>
     <string name="range_c_band">3.3 GHz以上</string>
     <string name="options">組み合わせの設定</string>
+    <string name="report_title">問題を報告</string>
+    <string name="report_note">モデムがクラッシュしたり、あるバンドにつながらないときは、レポートを保存して、見た状況と一緒に作者へ送ってください。モデムがクラッシュした理由、端末の型番とファームウェア、接続中のバンド、書き込んだ組み合わせが入ります。IMEI、電話番号、基地局の識別番号は入りません。</string>
+    <string name="report_save">レポートを保存</string>
+    <string name="report_saved">レポートの保存先：Download/RFCardStudio の %1$s</string>
+    <string name="report_send">送る</string>
+    <string name="report_failed">レポートを保存できませんでした：%1$s</string>
     <string name="about">このアプリについて</string>
     <string name="close">閉じる</string>
     <string name="cancel">キャンセル</string>
