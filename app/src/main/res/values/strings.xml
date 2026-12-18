@@ -184,12 +184,17 @@
     <string name="subband_check_copy">Copy the report</string>
     <string name="done_channels">Channel list written</string>
     <string name="ask_channels">Write the channel list?</string>
+    <string name="ask_upper_main">Allow 28B as the main carrier?</string>
+    <string name="ask_upper_main_note">The channels come off the modem\'s list for both SIM slots. On a cell the phone cannot reach, it shows signal and has no service until this is switched off again.</string>
     <string name="upper_title">B28 upper half (28B)</string>
     <string name="upper_note">On all models sold for the Chinese market, the app uses 28B only as a secondary carrier. Uploads use another band. The modem skips the listed channels when selecting a cell for both SIM slots. Other 28B channels may still leave the phone without service. 28A is unchanged. KernelSU loads calibration from local NV backups at startup without changing any partition.</string>
     <string name="upper_channels">Secondary only · EARFCN %1$s</string>
+    <string name="upper_channels_main">Main carrier allowed · EARFCN %1$s</string>
     <string name="upper_needed">No known channel for this SIM or modem. 28B cannot be enabled.</string>
     <string name="upper_differs">The channels above are not in the modem yet. Until they are written, the phone may settle on them and have no service.</string>
     <string name="upper_write">Write the channel list</string>
     <string name="option_upper">Use 28B as a secondary carrier only</string>
     <string name="option_upper_note">Find combos again after switching this; writing them writes the channel list as well. It is used only when the operator adds it to another band.</string>
+    <string name="option_upper_main">Allow 28B as the main carrier</string>
+    <string name="option_upper_main_note">For testing. Takes the channels above off the modem\'s list for both SIM slots and restarts the modem, so the phone may camp on them. The phone transmits in the lowest part of such a channel at most: where a cell expects more, it shows signal and has no service. Switch it off to put the list back.</string>
 </resources>

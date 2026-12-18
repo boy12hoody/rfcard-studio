@@ -57,10 +57,16 @@ object UpperB28 {
         return ByteArray(4 * channels.size).also { out -> channels.forEachIndexed { i, channel -> putU32le(out, 4 * i, channel.toLong()) } }
     }
 
-    /** The channels to keep off, and those each slot's file has. */
-    data class Channels(val wanted: List<Int>, val inPlace: Map<Int, List<Int>>) {
-        val written get() = SLOTS.all { inPlace[it].orEmpty().toSet() == wanted.toSet() }
+    /**
+     * The channels to keep off, and those each slot's file has. With [main] they are left out of the files, so the phone
+     * may camp on them: for trying a cell whose uplink the phone can reach.
+     */
+    data class Channels(val wanted: List<Int>, val inPlace: Map<Int, List<Int>>, val main: Boolean = false) {
+        /** What the files are to hold. */
+        val listed get() = if (main) emptyList() else wanted
+        val written get() = SLOTS.all { inPlace[it].orEmpty().toSet() == listed.toSet() }
     }
 
-    fun channels(wanted: List<Int>, files: Map<Int, ByteArray?>) = Channels(wanted, files.mapValues { (_, data) -> read(data).filter(CHANNELS::contains) })
+    fun channels(wanted: List<Int>, files: Map<Int, ByteArray?>, main: Boolean = false) =
+        Channels(wanted, files.mapValues { (_, data) -> read(data).filter(CHANNELS::contains) }, main)
 }

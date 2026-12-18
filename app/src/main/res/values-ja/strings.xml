@@ -182,12 +182,17 @@
     <string name="subband_check_copy">レポートをコピー</string>
     <string name="done_channels">チャネルリストを書き込みました</string>
     <string name="ask_channels">チャネルリストを書き込みますか？</string>
+    <string name="ask_upper_main">28Bをプライマリキャリアとして許可しますか？</string>
+    <string name="ask_upper_main_note">両方のSIMスロットのモデムのリストからこれらのチャネルを外します。端末の送信が届かない基地局では、このスイッチをオフにするまで電波があっても通信できません。</string>
     <string name="upper_title">B28の上半分（28B）</string>
     <string name="upper_note">すべての中国版端末で、アプリは28Bをセカンダリキャリアとしてのみ使用します。送信には別のバンドを使います。両方のSIMスロットでリスト内のチャネルへの在圏を避けます。他の28Bチャネルでは電波があっても通信できない場合があります。28Aには影響しません。KernelSUが起動時に端末のNVバックアップから作成した校正データを読み込みます。パーティションは変更しません。</string>
     <string name="upper_channels">セカンダリ専用 · EARFCN %1$s</string>
+    <string name="upper_channels_main">プライマリ可 · EARFCN %1$s</string>
     <string name="upper_needed">SIMとモデムに既知のチャネルがないため、28Bを有効にできません。</string>
     <string name="upper_differs">上のチャネルはまだモデムに書き込まれていません。書き込むまでは、在圏しても通信できないことがあります。</string>
     <string name="upper_write">チャネルリストを書き込む</string>
     <string name="option_upper">28Bをセカンダリキャリアとしてのみ使う</string>
     <string name="option_upper_note">切り替えたら組み合わせを探し直してください。書き込むときにチャネルリストも書き込みます。通信事業者がほかのバンドに追加したときだけ使われます。</string>
+    <string name="option_upper_main">28Bをプライマリキャリアとして許可する</string>
+    <string name="option_upper_main_note">テスト用です。上のチャネルを両方のSIMスロットのモデムのリストから外してモデムを再起動するので、端末がそのチャネルに在圏することがあります。端末が送信できるのは多くてもチャネルの下端の一部だけで、基地局がそれ以外を使う場合は電波があっても通信できません。オフにするとリストを書き戻します。</string>
 </resources>

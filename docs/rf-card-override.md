@@ -282,5 +282,17 @@ modem starts). Cell selection then passes over them; secondary carriers are not 
     -134 dBm to -101 / -102, level with the other one, and 9560 carried about 153 bits per resource block where it had 80.
     Whole downloads averaged 63 and 68 Mbps with the runs overlapping. It still cannot transmit. The China OnePlus 15's cards
     (0301-0305) wire B20 and 28B the same way and get it too, not measured. The Ace 6T's have no B20.
+- From 1.4.6 the China OnePlus 13 has LTE's 28B on 28A's own part instead, receiving and transmitting, as the card has
+  it without the split (`RfCardSubband.UpperPort.LOWER`, `res_subband.py --keep-28a --28a-port`): paths 218 and 220 take
+  the chains of 73 and 77, three bytes of the cmn. 28A's own paths, and with them 9310 and 9435, do not change.
+  - Receiving, measured on 2026-12-18 at one place with 9560 as the cell camped on, one run each: -116.6 dBm on the main
+    antenna and -115.8 on the other through 28A's part, -118.5 and -116.4 through B20's port. So 28A's part passes 793 MHz.
+  - Transmitting: 28A's part passes 703-733 MHz, the lowest quarter of 9560's uplink (728-748 MHz). The cell there had its
+    random access on resource blocks 83-88 (744-745 MHz) and answered none of 189 preambles; another cell has it on blocks
+    5-10 (730 MHz), not tried yet. 28B stays a secondary carrier only, and the channel list is as before.
+  - The China OnePlus 15 keeps B20's port: its 28A part was not measured.
+- From 1.4.6 «Allow 28B as the main carrier» takes the channels out of both slots' lists and restarts the modem, and
+  puts them back when switched off. It is for trying a cell: with it on, the phone may camp on 9560 and have no service.
+  Writing a pair with it on writes no list either.
 - Only the OnePlus 13 was measured. The other China models in `PhoneHardware` are treated alike, untested.
 - Not tested: idle reselection and a handover ordered by the network to a listed channel.

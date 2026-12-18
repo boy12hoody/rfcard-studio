@@ -308,7 +308,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             subband.inPlace -> true
             else -> null
         }
-        val channels = if (subband?.secondaryOnly == true) readChannels().let { UpperB28.channels(wantedChannels(it), it) } else null
+        val channels = if (subband?.secondaryOnly == true) readChannels().let { UpperB28.channels(wantedChannels(it), it, saved.getBoolean(UPPER_MAIN, false)) } else null
         current.update {
             it.copy(channels = channels, phone = phone, options = subBands?.let { on -> it.options.copy(subBands = on) } ?: it.options)
         }
@@ -317,10 +317,11 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun readChannels(): Map<Int, ByteArray?> = ModemHelper.open(app).use { helper -> UpperB28.SLOTS.associateWith { helper.read(UpperB28.path(it)) } }
 
     /**
-     * Puts the named channels in the lists of both SIM slots and reads them back; with [clear] takes them out. The modem reads them when it starts. Returns whether anything changed.
+     * Puts the named channels in the lists of both SIM slots and reads them back; with [clear], or where they may be the
+     * main carrier, takes them out. The modem reads them when it starts. Returns whether anything changed.
      */
     private fun putChannels(helper: ModemHelper, clear: Boolean = false): Boolean {
-        val wanted = if (clear) emptyList() else current.value.channels?.wanted ?: return false
+        val wanted = if (clear) emptyList() else current.value.channels?.listed ?: return false
         var changed = false
         for (slot in UpperB28.SLOTS) {
             val path = UpperB28.path(slot)
@@ -347,7 +348,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val files = PhoneCards.read(cards.values)
         val hardware = PhoneHardware.model()
         val found = RfCardSubband.pickDonor(card, cards.mapValues { files.getValue(it.value) })
-            ?.let { if (PhoneHardware.china(hardware)) it.without28bPart(PhoneHardware.upperB28ThroughB20(hardware)) else it }
+            ?.let { if (PhoneHardware.china(hardware)) it.without28bPart(PhoneHardware.upperB28Port(hardware)) else it }
         subbandSource = found
         subbandTried = card
         return found
@@ -558,6 +559,30 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Lets the named channels be the main carrier ([on]: out of both slots' lists) or keeps them off again, and restarts
+     * the modem. The choice is kept once the lists are written.
+     */
+    fun allowUpperMain(on: Boolean) {
+        val phone = current.value.phone ?: return
+        run(Step.WRITING) {
+            look()
+            requireChannels()
+            current.update { it.copy(channels = it.channels?.copy(main = on)) }
+            val synced = try {
+                ModemHelper.open(app).use { helper ->
+                    putChannels(helper)
+                    helper.commit()
+                }
+            } catch (failure: Throwable) {
+                look()
+                throw failure
+            }
+            saved.edit().putBoolean(UPPER_MAIN, on).apply()
+            finish(phone, Notice.What.CHANNELS, synced)
+        }
+    }
+
     fun remove() {
         val phone = current.value.phone ?: return
         run(Step.REMOVING) {
@@ -698,6 +723,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
     })
 
     private companion object {
+        /** Saved: the upper B28 channels may be the main carrier ([UpperB28.Channels.main]). */
+        const val UPPER_MAIN = "upper_main"
         val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

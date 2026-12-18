@@ -2,6 +2,7 @@ package im.hiroki.rfcardstudio.modem
 
 import android.os.Build
 import im.hiroki.rfcardstudio.BuildConfig
+import im.hiroki.rfcardstudio.rfcard.RfCardSubband
 import java.io.File
 
 /**
@@ -47,12 +48,23 @@ object PhoneHardware {
     fun china(model: String) = model in CHINA_PROJECTS.values
 
     /**
-     * China hardware where 28B receives through B20's port ([im.hiroki.rfcardstudio.rfcard.RfCardSubband.without28bPart]).
-     * Measured on the OnePlus 13 (2026-12-17); the China OnePlus 15's cards wire B20 and 28B alike (0301-0305), not measured.
+     * China hardware where 28B runs through 28A's own part ([RfCardSubband.UpperPort.LOWER]): the OnePlus 13, where that part
+     * received 9560 as well as B20's port (2026-12-18).
      */
-    private val B20_PORT = setOf("PJZ110", "PLK110")
+    private val LOWER_PORT = setOf("PJZ110")
 
-    fun upperB28ThroughB20(model: String) = model in B20_PORT
+    /**
+     * China hardware where 28B receives through B20's port ([RfCardSubband.UpperPort.B20]): the China OnePlus 15's cards
+     * (0301-0305) wire B20 and 28B alike, as the OnePlus 13's do, where it was measured (2026-12-17). Not measured on one.
+     */
+    private val B20_PORT = setOf("PLK110")
+
+    /** What 28B runs through on China hardware ([RfCardSubband.without28bPart]). */
+    fun upperB28Port(model: String) = when (model) {
+        in LOWER_PORT -> RfCardSubband.UpperPort.LOWER
+        in B20_PORT -> RfCardSubband.UpperPort.B20
+        else -> RfCardSubband.UpperPort.DONOR
+    }
 
     fun subbandVerified(model: String) = model in SUBBAND_VERIFIED
 

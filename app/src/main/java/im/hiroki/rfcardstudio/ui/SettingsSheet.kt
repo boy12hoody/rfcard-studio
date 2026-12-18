@@ -97,7 +97,7 @@ private fun SubBands(subband: Subband, state: UiState, idle: Boolean, model: Stu
     val named = state.channels?.wanted.orEmpty()
     if (subband.secondaryOnly) {
         if (named.isEmpty()) Quiet(stringResource(R.string.upper_needed))
-        else Text(stringResource(R.string.upper_channels, named.joinToString()), style = MaterialTheme.typography.titleSmall)
+        else Text(stringResource(if (state.channels?.main == true) R.string.upper_channels_main else R.string.upper_channels, named.joinToString()), style = MaterialTheme.typography.titleSmall)
     }
     // The limit on B28 goes with the module, so a channel has to be named before it can be installed.
     val mayInstall = idle && (!subband.secondaryOnly || named.isNotEmpty())
@@ -137,11 +137,14 @@ private fun SubBands(subband: Subband, state: UiState, idle: Boolean, model: Stu
                 if (old) Outlined(R.string.subband_install_again, mayInstall, model::prepareSubbands)
             }
             if (subband.secondaryOnly) {
+                val main = state.channels?.main == true
                 if (named.isNotEmpty() && state.channels?.written == false) {
-                    Quiet(stringResource(R.string.upper_differs))
+                    if (!main) Quiet(stringResource(R.string.upper_differs))
                     Outlined(R.string.upper_write, idle) { onAsk(Ask.CHANNELS) }
                 }
                 SwitchRow(R.string.option_upper, stringResource(R.string.option_upper_note), options.subBands, idle && (named.isNotEmpty() || options.subBands)) { model.change(options.copy(subBands = it)) }
+                // A test switch: the list comes off both slots, so the phone may camp on those channels.
+                SwitchRow(R.string.option_upper_main, stringResource(R.string.option_upper_main_note), main, idle && named.isNotEmpty()) { onAsk(if (it) Ask.UPPER_MAIN else Ask.UPPER_LISTED) }
             } else {
                 SwitchRow(R.string.option_subband, stringResource(R.string.option_subband_note), options.subBands, idle) { model.change(options.copy(subBands = it)) }
             }

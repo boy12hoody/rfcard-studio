@@ -182,12 +182,17 @@
     <string name="subband_check_copy">复制报告</string>
     <string name="done_channels">已写入频点列表</string>
     <string name="ask_channels">要写入频点列表吗？</string>
+    <string name="ask_upper_main">要允许 28B 作主载波吗？</string>
+    <string name="ask_upper_main_note">两个卡槽的基带列表都会去掉这些频点。遇到手机发射不到的基站时，会有信号却没有服务，关闭这个开关才会恢复。</string>
     <string name="upper_title">B28 上半段（28B）</string>
     <string name="upper_note">本应用只把 28B 用作辅助载波，上传走其他频段。国行机型都是这样。两个卡槽都会避开列表里的频点，其他 28B 频点仍可能有信号却没有服务。28A 不受影响。KernelSU 每次开机时加载由本机 NV 备份生成的校准数据，不修改分区。</string>
     <string name="upper_channels">仅限辅助载波 · EARFCN %1$s</string>
+    <string name="upper_channels_main">可作主载波 · EARFCN %1$s</string>
     <string name="upper_needed">SIM 卡和基带都没有已知频点，无法启用 28B。</string>
     <string name="upper_differs">上面的频点还没有写进基带。写入之前，手机可能停在这些频点上却没有服务。</string>
     <string name="upper_write">写入频点列表</string>
     <string name="option_upper">28B 只当辅助载波</string>
     <string name="option_upper_note">切换后请重新查找组合，写入时会一并写入频点列表。运营商把它加到其他频段上时才会用到。</string>
+    <string name="option_upper_main">允许 28B 作主载波</string>
+    <string name="option_upper_main_note">测试用。把上面的频点从两个卡槽的基带列表里去掉并重启基带，手机就可能停在这些频点上。手机最多只能在这类频点最低的一小段发射，基站要用到其他部分时，会有信号却没有服务。关闭后会把列表写回去。</string>
 </resources>

@@ -49,6 +49,11 @@ class UpperB28Test {
         assertTrue(UpperB28.channels(listOf(9560), mapOf(0 to UpperB28.merge(null, listOf(1550, 9560)), 1 to twm)).written)
         assertFalse(UpperB28.channels(listOf(9435, 9560), mapOf(0 to twm, 1 to twm)).written)
         assertTrue(UpperB28.channels(emptyList(), emptyMap()).written)
+        // Allowed as the main carrier: the files are to hold none of them.
+        assertFalse(UpperB28.channels(listOf(9560), mapOf(0 to twm, 1 to twm), main = true).written)
+        assertTrue(UpperB28.channels(listOf(9560), mapOf(0 to null, 1 to UpperB28.merge(null, listOf(1550))), main = true).written)
+        assertEquals(emptyList<Int>(), UpperB28.channels(listOf(9560), emptyMap(), main = true).listed)
+        assertEquals(listOf(9560), UpperB28.channels(listOf(9560), emptyMap()).listed)
     }
 
     @Test

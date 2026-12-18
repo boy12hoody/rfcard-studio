@@ -1,5 +1,6 @@
 package im.hiroki.rfcardstudio.modem
 
+import im.hiroki.rfcardstudio.rfcard.RfCardSubband
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,11 +27,11 @@ class PhoneHardwareTest {
     }
 
     @Test
-    fun upperHalfGoesThroughB20OnTheOnePlus13And15() {
-        assertTrue(PhoneHardware.upperB28ThroughB20("PJZ110"))
-        assertTrue(PhoneHardware.upperB28ThroughB20("PLK110"))
-        assertFalse(PhoneHardware.upperB28ThroughB20("PLR110"))
-        assertFalse(PhoneHardware.upperB28ThroughB20("CPH2653"))
+    fun upperHalfGoesThrough28aOnTheOnePlus13AndB20OnThe15() {
+        assertEquals(RfCardSubband.UpperPort.LOWER, PhoneHardware.upperB28Port("PJZ110"))
+        assertEquals(RfCardSubband.UpperPort.B20, PhoneHardware.upperB28Port("PLK110"))
+        assertEquals(RfCardSubband.UpperPort.DONOR, PhoneHardware.upperB28Port("PLR110"))
+        assertEquals(RfCardSubband.UpperPort.DONOR, PhoneHardware.upperB28Port("CPH2653"))
     }
 
     @Test

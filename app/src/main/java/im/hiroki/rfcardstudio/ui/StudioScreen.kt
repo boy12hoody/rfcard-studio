@@ -72,7 +72,7 @@ import im.hiroki.rfcardstudio.rfcard.LeftOut
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 
 /** What a confirmed dialog does. */
-internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART, REBOOT, CHANNELS }
+internal enum class Ask { MODIFIED, STOCK, REMOVE, RESTART, REBOOT, CHANNELS, UPPER_MAIN, UPPER_LISTED }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -118,6 +118,8 @@ fun StudioScreen(model: StudioViewModel) {
                 Ask.RESTART -> model.restart()
                 Ask.REBOOT -> model.rebootPhone()
                 Ask.CHANNELS -> model.writeChannels()
+                Ask.UPPER_MAIN -> model.allowUpperMain(true)
+                Ask.UPPER_LISTED -> model.allowUpperMain(false)
             }
         }
     }
@@ -328,13 +330,15 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                         Ask.REMOVE -> R.string.ask_remove
                         Ask.RESTART -> R.string.ask_restart
                         Ask.REBOOT -> R.string.ask_reboot
-                        Ask.CHANNELS -> R.string.ask_channels
+                        Ask.CHANNELS, Ask.UPPER_LISTED -> R.string.ask_channels
+                        Ask.UPPER_MAIN -> R.string.ask_upper_main
                     },
                 ),
             )
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (what == Ask.UPPER_MAIN) Text(stringResource(R.string.ask_upper_main_note))
                 Text(stringResource(if (what == Ask.REBOOT) R.string.ask_reboot_note else if (phone.restartsModem) R.string.ask_signal else R.string.ask_phone_restart))
                 if (writes) {
                     Text(stringResource(R.string.ask_undo))
@@ -361,7 +365,7 @@ private fun ConfirmDialog(what: Ask, state: UiState, onDismiss: () -> Unit, onCo
                 Text(
                     stringResource(
                         when (what) {
-                            Ask.MODIFIED, Ask.STOCK, Ask.CHANNELS -> R.string.confirm_write
+                            Ask.MODIFIED, Ask.STOCK, Ask.CHANNELS, Ask.UPPER_MAIN, Ask.UPPER_LISTED -> R.string.confirm_write
                             Ask.REMOVE -> R.string.confirm_remove
                             Ask.RESTART -> R.string.confirm_restart
                             Ask.REBOOT -> R.string.confirm_reboot
