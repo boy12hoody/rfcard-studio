@@ -192,7 +192,7 @@
     <string name="ask_upper_main">要允許 28B 當主載波嗎？</string>
     <string name="ask_upper_main_note">兩個卡槽的數據機清單都會拿掉這些頻點。遇到手機發射不到的基地臺時，會有訊號卻沒有服務，關閉這個開關才會恢復。</string>
     <string name="upper_title">B28 上半段（28B）</string>
-    <string name="upper_note">App 只把 28B 當作輔助載波，上傳走其他頻段。國行機型都是這樣。兩個卡槽都會避開清單內的頻點，其他 28B 頻點仍可能有訊號卻沒有服務。28A 不受影響。KernelSU 每次開機時載入由本機 NV 備份產生的校正資料，不修改分割區。</string>
+    <string name="upper_note">國行機型預設只把 28B 當輔助載波，兩個卡槽都會避開清單內的頻點；其他 28B 頻點仍可能有訊號卻沒有服務。一加 13 的 28B 走 28A 的元件，收、發都可以；其他機型只能收。28A 不受影響。KernelSU 每次開機時載入由本機 NV 備份產生的校正資料，不修改分割區。</string>
     <string name="upper_channels">僅限輔助載波 · EARFCN %1$s</string>
     <string name="upper_channels_main">可當主載波 · EARFCN %1$s</string>
     <string name="upper_needed">SIM 卡和數據機都沒有已知頻點，無法啟用 28B。</string>
@@ -201,5 +201,5 @@
     <string name="option_upper">28B 只當輔助載波</string>
     <string name="option_upper_note">變更後請重新尋找組合。啟用時，頻點清單會和組合一起寫入。</string>
     <string name="option_upper_main">允許 28B 當主載波</string>
-    <string name="option_upper_main_note">測試用。把上面的頻點從兩個卡槽的數據機清單拿掉並重啟數據機，手機就可能停在這些頻點上。手機最多只能在這類頻點最低的一小段發射，基地臺要用到其他部分時，會有訊號卻沒有服務。關閉就會把清單寫回去。</string>
+    <string name="option_upper_main_note">把上面的頻點從兩個卡槽的數據機清單拿掉並重啟數據機，手機就能拿這些頻點當主載波。一加 13 可以用：28B 經 28A 的元件發射，基地臺只要把隨機接取放在頻點的低段就連得上。基地臺放得比較高，或機型不能在 28B 發射時，會有訊號卻沒有服務。關閉就會把清單寫回去。</string>
 </resources>
