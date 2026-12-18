@@ -89,9 +89,13 @@ internal class Actions(
     val export: () -> Unit = {},
     val chooseFolder: () -> Unit = {},
     val dismissNotice: () -> Unit = {},
+    val enterFtm: () -> Unit = {},
+    val ftmScreenSeen: () -> Unit = {},
+    val ftmNormalBoot: () -> Unit = {},
+    val leaveFtm: () -> Unit = {},
 )
 
-private enum class Ask { MODIFIED, STOCK, REMOVE }
+private enum class Ask { MODIFIED, STOCK, REMOVE, FTM }
 
 internal enum class Kind { LTE, ENDC, NRCA }
 
@@ -142,10 +146,11 @@ internal fun StudioScreen(state: UiState, actions: Actions, version: String, dar
                             Ask.MODIFIED -> words.askModified
                             Ask.STOCK -> words.askStock
                             Ask.REMOVE -> words.askRemove
+                            Ask.FTM -> words.askFtm
                         },
                     )
                 },
-                text = { Text(words.askEffect + "\n\n" + words.askUndo) },
+                text = { Text(if (asked == Ask.FTM) words.askFtmText else words.askEffect + "\n\n" + words.askUndo) },
                 confirmButton = {
                     Button({
                         ask = null
@@ -153,8 +158,17 @@ internal fun StudioScreen(state: UiState, actions: Actions, version: String, dar
                             Ask.MODIFIED -> actions.writeModified()
                             Ask.STOCK -> actions.writeStock()
                             Ask.REMOVE -> actions.remove()
+                            Ask.FTM -> actions.enterFtm()
                         }
-                    }) { Text(if (asked == Ask.REMOVE) words.confirmRemove else words.confirmWrite) }
+                    }) {
+                        Text(
+                            when (asked) {
+                                Ask.REMOVE -> words.confirmRemove
+                                Ask.FTM -> words.confirmRestart
+                                else -> words.confirmWrite
+                            },
+                        )
+                    }
                 },
                 dismissButton = { TextButton({ ask = null }) { Text(words.cancel) } },
             )
@@ -202,6 +216,16 @@ private fun Side(state: UiState, actions: Actions, words: Words, modifier: Modif
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Face(state, words)
 
+            if (state.ftm == Ftm.ON) {
+                Column(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(words.ftmOnNote, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Button(actions.leaveFtm, Modifier.fillMaxWidth(), enabled = idle) { Text(words.ftmLeave) }
+                }
+            }
+
             if (!setup) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -222,6 +246,12 @@ private fun Side(state: UiState, actions: Actions, words: Words, modifier: Modif
                                 settings.port, { actions.change(settings.copy(port = it)) }, Modifier.fillMaxWidth().padding(start = 40.dp, bottom = 8.dp),
                                 enabled = idle, singleLine = true, label = { Text(words.port) }, supportingText = { Text(words.portNote) },
                             )
+                            if (state.ftm == null) {
+                                Column(Modifier.padding(start = 40.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton({ onAsk(Ask.FTM) }, enabled = idle) { Text(words.ftmEnter) }
+                                    Quiet(words.ftmEnterNote)
+                                }
+                            }
                         }
                         Choice(settings.way == Way.ADB, words.wayAdb, words.wayAdbNote, idle) { actions.change(settings.copy(way = Way.ADB)) }
                     }
@@ -491,6 +521,7 @@ private fun Main(state: UiState, actions: Actions, words: Words, modifier: Modif
             }
         }
         state.notice?.let { Banner(it, words, actions.dismissNotice) }
+        if (state.ftm == Ftm.ASKED) FtmAsked(words, actions, state.step == null)
         if (cards == null) {
             Start(words, Modifier.fillMaxSize())
             return@Column
@@ -550,6 +581,29 @@ private fun Main(state: UiState, actions: Actions, words: Words, modifier: Modif
     }
 }
 
+/** After `adb reboot ftm`: only the person at the phone sees what came of it, so the window asks. */
+@Composable
+private fun FtmAsked(words: Words, actions: Actions, idle: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh).padding(horizontal = 22.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(words.ftmAskedTitle, style = MaterialTheme.typography.titleMedium)
+        Quiet(words.ftmAskedNote)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).background(Board.ink).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(words.ftmSeen, style = MaterialTheme.typography.titleSmall, color = Board.onFace)
+                Text(words.ftmSeenNote, style = MaterialTheme.typography.bodySmall, color = Board.onFaceQuiet)
+                Button(actions.ftmScreenSeen, enabled = idle) { Text(words.ftmSeenButton) }
+            }
+            Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).background(colors.surfaceVariant).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(words.ftmNormal, style = MaterialTheme.typography.titleSmall)
+                Text(words.ftmNormalNote, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                OutlinedButton(actions.ftmNormalBoot, enabled = idle) { Text(words.ftmNormalButton) }
+            }
+        }
+        TextButton(actions.leaveFtm, enabled = idle) { Text(words.ftmLeave) }
+    }
+}
+
 @Composable
 private fun Start(words: Words, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -580,6 +634,8 @@ private fun Banner(notice: Notice, words: Words, onDismiss: () -> Unit) {
                     words.doneRestartPhone, words.doneNotSynced.takeIf { !notice.synced }, notice.backup?.let(words::doneKept),
                 )
                 is Notice.Saved -> words.saved(notice.folder) to emptyList()
+                Notice.FtmClosed -> words.ftmClosed to listOf(words.ftmClosedHelp)
+                Notice.FtmLeft -> words.ftmLeft to emptyList()
                 is Notice.Failed -> words.failure(notice.problem) to listOfNotNull(words.help(notice.problem), notice.detail.takeIf { it.isNotBlank() })
             }
             Text(title, style = MaterialTheme.typography.titleSmall, color = tint)

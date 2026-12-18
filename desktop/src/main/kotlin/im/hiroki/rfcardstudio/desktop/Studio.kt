@@ -8,6 +8,8 @@ import im.hiroki.rfcardstudio.diag.DiagRefused
 import im.hiroki.rfcardstudio.diag.Efs
 import im.hiroki.rfcardstudio.diag.EfsError
 import im.hiroki.rfcardstudio.diag.NoDiagPort
+import im.hiroki.rfcardstudio.diag.SerialLink
+import im.hiroki.rfcardstudio.diag.UsbLink
 import im.hiroki.rfcardstudio.diag.EfsOpener
 import im.hiroki.rfcardstudio.rfcard.FiveGPack
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
@@ -34,7 +36,14 @@ import java.util.Locale
 import java.util.prefs.Preferences
 
 /** What is being done now; one thing at a time. */
-enum class Step { CHECKING, BUILDING, WRITING, REMOVING, SAVING }
+enum class Step { CHECKING, BUILDING, WRITING, REMOVING, SAVING, FTM_ENTERING, FTM_OPENING, FTM_LEAVING }
+
+/**
+ * Factory test mode, asked for from here ([Studio.enterFtm]). ASKED: the restart was sent, and only the person at the
+ * phone can tell whether it came up in that mode. ON: it did, and its DIAG port is open; it stays there until it is
+ * restarted ([Studio.leaveFtm]).
+ */
+enum class Ftm { ASKED, ON }
 
 /** How the modem is reached: a DIAG port the phone shows by itself, or a rooted phone through adb. */
 enum class Way { USB, ADB }
@@ -70,6 +79,12 @@ data class Settings(
 enum class Problem {
     NO_PORT, NO_ADB, NO_PHONE, SEVERAL_PHONES, UNAUTHORIZED, NO_ROOT, NO_DIAG_TOOL, NO_ANSWER, REFUSED, NO_CARD, NO_FOLDER,
     NO_CARD_FILES, CARD_FILE_MISSING, WRITE_UNDONE, WRITE_LEFT, OTHER,
+
+    /** In factory test mode adb does not see the phone, so nothing can be asked of it from here. */
+    FTM_NO_PHONE,
+
+    /** In factory test mode the phone would not show its DIAG interface, or the computer cannot open it. */
+    FTM_NO_DIAG,
 }
 
 class StudioError(val problem: Problem, val detail: String = "", cause: Throwable? = null) :
@@ -117,6 +132,12 @@ sealed interface Notice {
     class Done(val what: What, val synced: Boolean, val backup: String?) : Notice
     class Saved(val folder: String) : Notice
     class Failed(val problem: Problem, val detail: String) : Notice
+
+    /** The phone restarted as usual: its firmware does not enter factory test mode from adb. */
+    data object FtmClosed : Notice
+
+    /** The phone was sent out of factory test mode, restarting. */
+    data object FtmLeft : Notice
     enum class What { MODIFIED, STOCK, REMOVED }
 }
 
@@ -129,6 +150,7 @@ data class UiState(
     val notice: Notice? = null,
     /** A change the modem has not read yet: it reads the files when the phone starts. */
     val restartDue: Boolean = false,
+    val ftm: Ftm? = null,
 )
 
 /**
@@ -139,6 +161,11 @@ class Studio(
     private val store: Preferences = Preferences.userRoot().node("im/hiroki/rfcardstudio/desktop"),
     private val modem: EfsOpener = EfsOpener.REAL,
     private val data: File = dataFolder(),
+    /** adb, or null where there is none. */
+    private val adb: () -> Adb? = { Adb.find()?.let { Adb(it) } },
+    /** Whether a DIAG port can be opened right now. */
+    private val diagPort: () -> Boolean = { UsbLink.ports().isNotEmpty() || SerialLink.likely().isNotEmpty() },
+    private val settleMs: Long = 1_500,
 ) {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val current = MutableStateFlow(UiState(settings = saved()))
@@ -354,6 +381,46 @@ class Studio(
         current.update { it.copy(restartDue = true, step = Step.CHECKING) }
         look()
         current.update { it.copy(notice = Notice.Done(what, synced, backup)) }
+    }
+
+    /**
+     * Sends the phone adb sees into factory test mode: `adb reboot ftm`. What comes of it shows on the phone alone (a
+     * dark screen with a line of Chinese, or Android as always), so the window asks next ([ftmScreenSeen], [ftmNormalBoot]).
+     */
+    fun enterFtm() = run(Step.FTM_ENTERING) {
+        val adb = adb() ?: throw StudioError(Problem.NO_ADB)
+        adb.phone()
+        adb.rebootFtm()
+        current.update { it.copy(ftm = Ftm.ASKED, phone = null, choice = null, preview = null) }
+    }
+
+    /** The phone shows the test mode's screen: has it put its DIAG interface on USB, and reads it through that. */
+    fun ftmScreenSeen() = run(Step.FTM_OPENING) {
+        val adb = adb() ?: throw StudioError(Problem.NO_ADB)
+        if (!adb.waitForPhone()) throw StudioError(Problem.FTM_NO_PHONE)
+        if (!adb.enableDiag()) throw StudioError(Problem.FTM_NO_DIAG, "the phone did not take the USB setting")
+        var there = false
+        for (attempt in 0 until 10) {
+            there = diagPort()
+            if (there) break
+            Thread.sleep(settleMs)
+        }
+        if (!there) throw StudioError(Problem.FTM_NO_DIAG, "the USB setting changed, but no DIAG port can be opened")
+        val settings = current.value.settings.copy(way = Way.USB, port = "auto")
+        save(settings)
+        current.update { it.copy(settings = settings, ftm = Ftm.ON) }
+        look()
+    }
+
+    /** The phone came up as always: this firmware does not do it. */
+    fun ftmNormalBoot() = current.update { if (it.step != null) it else it.copy(ftm = null, notice = Notice.FtmClosed) }
+
+    /** Restarts the phone out of factory test mode. A change written there is read as it starts. */
+    fun leaveFtm() = run(Step.FTM_LEAVING) {
+        val adb = adb() ?: throw StudioError(Problem.NO_ADB)
+        if (!adb.waitForPhone(3)) throw StudioError(Problem.FTM_NO_PHONE)
+        adb.reboot()
+        current.update { it.copy(ftm = null, phone = null, choice = null, preview = null, restartDue = false, notice = Notice.FtmLeft) }
     }
 
     /** Saves the shown build's pair, as it goes to `/rfc/`, to [folder]: for another tool to write. */

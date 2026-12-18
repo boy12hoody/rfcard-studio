@@ -93,6 +93,11 @@ source cards are merged. The generator is a Kotlin port of
   shows it in factory test mode (`adb reboot ftm`, where the firmware still allows it) or with a USB setting that
   includes `diag`. The RF card files then come from a folder: the unpacked modem image of the firmware the phone
   runs (`image/modem_pr/mcfg/configs/mcfg_ddr/rf/`; the folder is searched, so the image's top folder will do).
+  «Enter factory test mode…» does the first for you: it looks for a phone with adb, restarts it with `adb reboot ftm`
+  and asks what the phone shows. A dark screen with a line of Simplified Chinese is the test mode: the program then
+  has the phone put its DIAG interface on USB and reads it, and «Leave test mode» restarts it when you are done. A
+  phone that comes up as always has firmware that no longer does this, and needs root (the Android app, or the adb
+  way here).
 - **adb, rooted phone.** The phone's own `/vendor/bin/diag_socket_log` connects the DIAG port to the computer through
   `adb reverse`, and the card files are read off the phone. The USB setting stays as it is.
 

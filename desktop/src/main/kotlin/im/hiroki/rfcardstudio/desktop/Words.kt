@@ -23,6 +23,36 @@ internal class Words(val hant: Boolean) {
         "Runs the phone's own diag_socket_log through adb. Turn on USB debugging and allow root for the shell. The USB setting stays as it is.",
         "透過 adb 執行手機內建的 diag_socket_log。請開啟 USB 偵錯，並允許 Shell 取得 root。USB 設定不會變動。",
     )
+    val ftmEnter = t("Enter factory test mode…", "進入工程測試模式…")
+    val ftmEnterNote = t(
+        "For a phone without root: restarts it with adb reboot ftm, to see whether its firmware still opens the DIAG port that way.",
+        "給沒有 root 的手機：用 adb reboot ftm 重新啟動，看這版韌體還能不能這樣開出 DIAG 埠。",
+    )
+    val askFtm = t("Restart the phone into factory test mode?", "要讓手機重新啟動、進入工程測試模式嗎？")
+    val askFtmText = t(
+        "The phone restarts at once. If it comes up in test mode, Android does not start; you leave it from here («Leave test mode»), or by holding the power and volume-up keys for about ten seconds.",
+        "手機會馬上重新啟動。進入測試模式後 Android 不會啟動；要離開時按這裡的「離開測試模式」，或長按電源鍵和音量上鍵約十秒。",
+    )
+    val confirmRestart = t("Restart", "重新啟動")
+    val ftmAskedTitle = t("What does the phone show now?", "手機現在顯示什麼？")
+    val ftmAskedNote = t("The restart was sent. Wait until the phone has come up again.", "已送出重新啟動的指令，請等手機開好再選。")
+    val ftmSeen = t("A dark screen with a line of Simplified Chinese", "黑底畫面，上面有一行簡體中文")
+    val ftmSeenNote = t("It is in test mode. Continue: the DIAG port is opened and the phone is read.", "已經進入測試模式。接續操作會開啟 DIAG 埠並讀取手機。")
+    val ftmSeenButton = t("Continue", "接續操作")
+    val ftmNormal = t("Android, as always", "跟平常一樣開機進到 Android")
+    val ftmNormalNote = t("This firmware does not enter test mode from adb.", "這版韌體不能用 adb 進入測試模式。")
+    val ftmNormalButton = t("It restarted normally", "手機正常開機了")
+    val ftmLeave = t("Leave test mode (restart the phone)", "離開測試模式（重新啟動手機）")
+    val ftmOnNote = t(
+        "The phone is in factory test mode. When you are done, restart it from here; what was written takes effect then.",
+        "手機在工程測試模式。做完之後按這裡重新啟動手機，寫入的變更會在開機時生效。",
+    )
+    val ftmClosed = t("This firmware does not enter test mode from adb", "這版韌體不能用 adb 進入測試模式")
+    val ftmClosedHelp = t(
+        "With root on the phone, use the Android app, or choose «adb, rooted phone» here.",
+        "手機有 root 的話，請改用 Android App，或在這裡選「adb（已 root 的手機）」。",
+    )
+    val ftmLeft = t("The phone is restarting", "手機正在重新啟動")
     val cardFiles = t("RF card files", "RF card 檔案")
     val fromPhone = t("Read from the phone", "從手機讀取")
     val fromFolder = t("From a folder", "從資料夾讀取")
@@ -154,6 +184,9 @@ internal class Words(val hant: Boolean) {
         Step.WRITING -> t("Writing, then reading back to check…", "正在寫入，並讀回核對…")
         Step.REMOVING -> t("Removing the override…", "正在移除覆寫檔…")
         Step.SAVING -> t("Saving…", "正在儲存…")
+        Step.FTM_ENTERING -> t("Looking for the phone and restarting it…", "正在尋找手機並重新啟動…")
+        Step.FTM_OPENING -> t("Opening the DIAG port…", "正在開啟 DIAG 埠…")
+        Step.FTM_LEAVING -> t("Restarting the phone…", "正在重新啟動手機…")
     }
 
     fun failure(problem: Problem) = when (problem) {
@@ -173,6 +206,8 @@ internal class Words(val hant: Boolean) {
         Problem.WRITE_UNDONE -> t("Writing failed. The files were removed again.", "寫入失敗，已把寫到一半的檔案移除。")
         Problem.WRITE_LEFT -> t("Writing failed, and some files could not be removed", "寫入失敗，而且有檔案移除不掉")
         Problem.OTHER -> t("Something went wrong", "發生錯誤")
+        Problem.FTM_NO_PHONE -> t("adb does not see the phone in test mode", "adb 看不到測試模式裡的手機")
+        Problem.FTM_NO_DIAG -> t("The DIAG port did not open", "DIAG 埠開不起來")
     }
 
     fun help(problem: Problem): String? = when (problem) {
@@ -181,7 +216,15 @@ internal class Words(val hant: Boolean) {
             "手機要在工程測試模式，或 USB 設定含 diag。Windows 請填 Qualcomm 驅動程式的 COM 埠，Linux 請填 /dev/ttyUSB 埠。",
         )
         Problem.NO_ADB -> t("Install Android's platform-tools.", "請安裝 Android platform-tools。")
-        Problem.NO_PHONE -> t("Connect the phone and turn on USB debugging.", "請接上手機並開啟 USB 偵錯。")
+        Problem.NO_PHONE -> t("Check the cable and the driver, and that USB debugging is on.", "請檢查傳輸線和驅動程式，並確認手機已開啟 USB 偵錯。")
+        Problem.FTM_NO_PHONE -> t(
+            "Test mode can be left without adb: hold the power and volume-up keys for about ten seconds.",
+            "沒有 adb 也能離開測試模式：長按電源鍵和音量上鍵約十秒。",
+        )
+        Problem.FTM_NO_DIAG -> t(
+            "This firmware may not allow it without root; on Windows the DIAG interface may still lack a driver. Leave test mode; with root on the phone, use the Android app.",
+            "這版韌體可能不允許沒有 root 時這樣做；在 Windows 上，也可能是 DIAG 介面還沒有驅動程式。請離開測試模式；手機有 root 的話改用 Android App。",
+        )
         Problem.SEVERAL_PHONES -> t("Leave only one connected.", "請只留一支。")
         Problem.UNAUTHORIZED -> t("Accept the USB debugging prompt on the phone.", "請在手機上允許 USB 偵錯。")
         Problem.NO_ROOT -> t(

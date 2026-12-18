@@ -18,7 +18,7 @@ class AdbProblem(val kind: Kind, detail: String = "") : IOException(if (detail.i
  * `adb reverse`), as the README of qcom-rfcard-efs-override sets it up by hand, and the RF card files are read with a
  * root shell. The phone's USB setting stays as it is.
  */
-class Adb(private val program: String, private val serial: String? = null) {
+open class Adb(private val program: String, private val serial: String? = null, private val settleMs: Long = 1_500) {
 
     class Output(val out: String, val err: String, val code: Int)
 
@@ -26,7 +26,7 @@ class Adb(private val program: String, private val serial: String? = null) {
 
     private fun command(args: List<String>): List<String> = listOf(program) + (serial?.let { listOf("-s", it) } ?: emptyList()) + args
 
-    fun run(vararg args: String, input: String? = null, timeoutMs: Long = 30_000): Output {
+    open fun run(vararg args: String, input: String? = null, timeoutMs: Long = 30_000): Output {
         val process = try {
             ProcessBuilder(command(args.toList())).start()
         } catch (missing: IOException) {
@@ -63,6 +63,42 @@ class Adb(private val program: String, private val serial: String? = null) {
         }
         if (device.state != "device") throw AdbProblem(AdbProblem.Kind.UNAUTHORIZED, "${device.serial} is ${device.state}")
         return device
+    }
+
+    /**
+     * Restarts the phone into factory test mode. An OPLUS phone that still allows it comes up with a dark screen and a
+     * line of Chinese text instead of Android, and may then show its DIAG interface without root ([enableDiag]); on
+     * newer firmware it just restarts.
+     */
+    fun rebootFtm() = run("reboot", "ftm").let { if (it.code != 0) throw AdbProblem(AdbProblem.Kind.FAILED, (it.err + it.out).trim().take(200)) }
+
+    /** Restarts the phone normally: the way out of factory test mode. */
+    fun reboot() = run("reboot").let { if (it.code != 0) throw AdbProblem(AdbProblem.Kind.FAILED, (it.err + it.out).trim().take(200)) }
+
+    /** Whether adb sees a phone it may talk to, looked for a few times: after a restart it takes a moment. */
+    fun waitForPhone(tries: Int = 10): Boolean {
+        repeat(tries) { attempt ->
+            if (runCatching { phone() }.isSuccess) return true
+            if (attempt < tries - 1) Thread.sleep(settleMs)
+        }
+        return false
+    }
+
+    /**
+     * Asks the phone, as the shell user it is, to put its DIAG interface beside adb (the USB setting people use in
+     * factory test mode). True when the setting took; whether the interface is there is for the caller to look.
+     */
+    fun enableDiag(): Boolean {
+        for (functions in DIAG_SETTINGS) {
+            run("shell", "setprop", "sys.usb.config", functions, timeoutMs = 10_000)
+            // USB comes back with other interfaces, and adb with it.
+            repeat(6) {
+                Thread.sleep(settleMs)
+                val now = runCatching { run("shell", "getprop", "sys.usb.config", timeoutMs = 5_000).out.trim() }.getOrDefault("")
+                if (now.split(',').contains("diag")) return true
+            }
+        }
+        return false
     }
 
     /** Runs [script] in a root shell on the phone and gives what it printed. */
@@ -122,6 +158,9 @@ class Adb(private val program: String, private val serial: String? = null) {
     }
 
     companion object {
+        /** USB settings with the DIAG interface: the short one OPLUS's own factory scripts set, then the long one of the guides. */
+        val DIAG_SETTINGS = listOf("diag,adb", "diag,diag_mdm,qdss,qdss_mdm,serial_cdev,dpl,rmnet,adb")
+
         /** Qualcomm's own tool in the vendor partition: it connects the DIAG port to a TCP socket. */
         const val DIAG_TOOL = "/vendor/bin/diag_socket_log"
 

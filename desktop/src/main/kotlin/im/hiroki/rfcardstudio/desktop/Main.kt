@@ -34,6 +34,7 @@ fun main(args: Array<String>) {
                         chooseFolder(window, settings.folder)?.let { studio.change(settings.copy(folder = it.path)) }
                     },
                     dismissNotice = studio::dismissNotice,
+                    enterFtm = studio::enterFtm, ftmScreenSeen = studio::ftmScreenSeen, ftmNormalBoot = studio::ftmNormalBoot, leaveFtm = studio::leaveFtm,
                 )
             }
             StudioScreen(state, actions, VERSION)
