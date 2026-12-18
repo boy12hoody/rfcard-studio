@@ -175,6 +175,20 @@ class FtmTest {
         }
     }
 
+    /** On Windows the DIAG interface has no driver until one is put on it, and the window says how; elsewhere it does not. */
+    @Test
+    fun windowsIsToldAboutZadig() {
+        for (hant in listOf(false, true)) {
+            val windows = Words(hant, windows = true)
+            val other = Words(hant, windows = false)
+            for (problem in listOf(Problem.NO_PORT, Problem.FTM_NO_DIAG)) {
+                assertTrue(windows.help(problem)!!.contains("Zadig"))
+                assertTrue(windows.help(problem)!!.contains("WinUSB"))
+                assertFalse(other.help(problem)!!.contains("Zadig"))
+            }
+        }
+    }
+
     @Test
     fun leavingWithoutAdbSaysWhichKeysToHold() {
         val adb = FakeAdb(phone)

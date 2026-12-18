@@ -119,9 +119,11 @@ what Qualcomm's Windows driver and Linux's `option` driver make of the DIAG inte
 **Windows.** A package built with `-PbundleAdb` carries adb (Google's build, out of platform-tools), which the program
 uses where the computer has none of its own. adb needs no driver on Windows 8.1 and later for a phone whose adb
 interface carries Microsoft's WINUSB descriptor; the OnePlus 13's does (read off the phone: compatible ID `WINUSB`
-and adb's device interface GUID). Its DIAG interface carries none, so Windows gives that no driver by itself: the
-DIAG port needs Qualcomm's driver there, which makes it a COM port to name under Port, or WinUSB put on that
-interface with a tool such as Zadig. A rooted phone through adb needs neither.
+and adb's device interface GUID). Its DIAG interface carries none, so Windows gives that no driver by itself: for
+the DIAG port, put WinUSB on that interface with [Zadig](https://zadig.akeo.ie/) (Options › List All Devices, the
+phone's entry whose USB ID ends in 00, WinUSB, Install Driver); the program says so when it finds the interface and
+cannot open it. With Qualcomm's own driver instead, the interface is a COM port to name under Port. A rooted phone
+through adb needs neither.
 
 What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 0542):
 

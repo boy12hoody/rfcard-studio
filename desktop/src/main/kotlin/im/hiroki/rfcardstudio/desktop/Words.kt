@@ -7,8 +7,17 @@ import java.util.Locale
  * What the window says, in English and in Traditional Chinese (Taiwan). Where the Android app says the same thing, the
  * words are its own (the strings.xml files under app/src/main/res).
  */
-internal class Words(val hant: Boolean) {
+internal class Words(val hant: Boolean, private val windows: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")) {
     private fun t(en: String, zh: String) = if (hant) zh else en
+
+    /**
+     * Windows opens a USB interface only through a driver, and gives the DIAG interface none by itself (it carries no
+     * WINUSB descriptor, as adb's does). Zadig puts WinUSB on it.
+     */
+    private val zadig = t(
+        "Windows gives the DIAG interface no driver by itself. With Zadig (zadig.akeo.ie): tick Options › List All Devices, pick the phone's entry whose USB ID ends in 00 (its Interface 0), choose WinUSB, press Install Driver, then try again here. Take care not to pick another device.",
+        "Windows 不會自己替 DIAG 介面裝驅動程式。請用 Zadig（zadig.akeo.ie）：在 Options 勾選 List All Devices，選 USB ID 第三格是 00 的那一項（手機的 Interface 0），驅動程式選 WinUSB，按 Install Driver，再回來重試。小心別選到其他裝置。",
+    )
 
     val connection = t("Connection", "連線")
     val wayUsb = t("DIAG port, no root", "DIAG 埠（免 root）")
@@ -212,18 +221,18 @@ internal class Words(val hant: Boolean) {
 
     fun help(problem: Problem): String? = when (problem) {
         Problem.NO_PORT -> t(
-            "The phone has to be in factory test mode, or have a USB setting that includes diag. On Windows, name the COM port of Qualcomm's driver; on Linux, the /dev/ttyUSB port.",
-            "手機要在工程測試模式，或 USB 設定含 diag。Windows 請填 Qualcomm 驅動程式的 COM 埠，Linux 請填 /dev/ttyUSB 埠。",
-        )
+            "The phone has to be in factory test mode, or have a USB setting that includes diag.",
+            "手機要在工程測試模式，或 USB 設定含 diag。",
+        ) + " " + if (windows) zadig else t("On Linux, name the /dev/ttyUSB port if a driver has taken the interface.", "Linux 上如果驅動程式已經接走這個介面，請填 /dev/ttyUSB 埠。")
         Problem.NO_ADB -> t("Install Android's platform-tools.", "請安裝 Android platform-tools。")
         Problem.NO_PHONE -> t("Check the cable and the driver, and that USB debugging is on.", "請檢查傳輸線和驅動程式，並確認手機已開啟 USB 偵錯。")
         Problem.FTM_NO_PHONE -> t(
             "Test mode can be left without adb: hold the power and volume-up keys for about ten seconds.",
             "沒有 adb 也能離開測試模式：長按電源鍵和音量上鍵約十秒。",
         )
-        Problem.FTM_NO_DIAG -> t(
-            "This firmware may not allow it without root; on Windows the DIAG interface may still lack a driver. Leave test mode; with root on the phone, use the Android app.",
-            "這版韌體可能不允許沒有 root 時這樣做；在 Windows 上，也可能是 DIAG 介面還沒有驅動程式。請離開測試模式；手機有 root 的話改用 Android App。",
+        Problem.FTM_NO_DIAG -> (if (windows) "$zadig " else "") + t(
+            "If the phone would not take the USB setting, its firmware does not allow it without root: leave test mode, and with root on the phone use the Android app.",
+            "如果是手機不接受 USB 設定，表示這版韌體沒有 root 就不讓你這樣做：請離開測試模式，手機有 root 的話改用 Android App。",
         )
         Problem.SEVERAL_PHONES -> t("Leave only one connected.", "請只留一支。")
         Problem.UNAUTHORIZED -> t("Accept the USB debugging prompt on the phone.", "請在手機上允許 USB 偵錯。")
