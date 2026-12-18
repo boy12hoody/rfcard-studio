@@ -42,7 +42,7 @@ jobs:
           $ended = $p.WaitForExit(180000)
           if (-not $ended) { $p.Kill() }
           Get-Content out.txt, err.txt
-          adb kill-server
+          Get-Process adb -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $ended) { throw "the program did not end" }
           if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           if (-not (Select-String -Path out.txt -Pattern 'adb that came with the app: .*Android Debug Bridge' -Quiet)) { exit 1 }
