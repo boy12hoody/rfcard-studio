@@ -6,7 +6,7 @@
 > **Qualcomm phones only.** Phones with a MediaTek (Dimensity), Samsung Exynos, Google Tensor or other non-Qualcomm
 > chip cannot use this app.
 
-Gives a rooted Qualcomm phone more LTE CA, EN-DC and NR-CA (5G SA) band combos, taken from the RF cards the phone already carries.
+Gives a rooted Qualcomm phone more LTE CA, EN-DC and NR-CA (5G SA) band combos, taken from the RF cards the phone already carries. There is a [desktop app](#desktop-app-macos-windows-linux) too, which also works where a phone shows its DIAG port without root.
 
 <img src="docs/screenshot.png" alt="RFCard Studio on a OnePlus 13: RF card 0542 with 186 LTE CA and 238 EN-DC combos, the bands as contacts along the card's edge, and the added combos as coloured carrier strips" width="320">
 
@@ -78,18 +78,56 @@ source cards are merged. The generator is a Kotlin port of
 
 | Path | Contents |
 |---|---|
-| [`app/…/rfcard`](app/src/main/java/im/hiroki/rfcardstudio/rfcard) | Reading RF cards and building the override |
-| [`app/…/modem`](app/src/main/java/im/hiroki/rfcardstudio/modem) | Root, the modem's file system, backup, restart |
-| [`app/…/ui`](app/src/main/java/im/hiroki/rfcardstudio/ui) | The interface (Jetpack Compose) |
-| [`helper`](helper) | The root helper in C. It can write only `/rfc/NNNN_0_res.dat` and `_0_cmn.dat` |
+| [`core/…/rfcard`](core/src/main/kotlin/im/hiroki/rfcardstudio/rfcard) | Reading RF cards and building the override; the Android app and the desktop app share it |
+| [`app/…/modem`](app/src/main/java/im/hiroki/rfcardstudio/modem) | Android: root, the modem's file system, backup, restart |
+| [`app/…/ui`](app/src/main/java/im/hiroki/rfcardstudio/ui) | Android: the interface (Jetpack Compose) |
+| [`helper`](helper) | Android: the root helper in C. It can write only `/rfc/NNNN_0_res.dat` and `_0_cmn.dat` |
+| [`desktop/…/diag`](desktop/src/main/kotlin/im/hiroki/rfcardstudio/diag) | Desktop: DIAG over USB, a serial port or adb, and the modem's file system over it |
+| [`desktop/…/desktop`](desktop/src/main/kotlin/im/hiroki/rfcardstudio/desktop) | Desktop: the window (Compose Multiplatform) and a command line |
+
+## Desktop app (macOS, Windows, Linux)
+
+`desktop/` is the same generator with the modem at the other end of a cable. It reaches the modem in one of two ways:
+
+- **DIAG port, no root.** The phone shows its DIAG interface by itself and the program claims it over USB. A phone
+  shows it in factory test mode (`adb reboot ftm`, where the firmware still allows it) or with a USB setting that
+  includes `diag`. The RF card files then come from a folder: the unpacked modem image of the firmware the phone
+  runs (`image/modem_pr/mcfg/configs/mcfg_ddr/rf/`; the folder is searched, so the image's top folder will do).
+- **adb, rooted phone.** The phone's own `/vendor/bin/diag_socket_log` connects the DIAG port to the computer through
+  `adb reverse`, and the card files are read off the phone. The USB setting stays as it is.
+
+It finds combos, shows them, writes the pair and reads it back, removes it again, and saves the pair as files for
+another tool. Before it replaces or removes a pair it copies the one in place to the computer. It restarts nothing:
+a change takes effect when you restart the phone. It does not do the B28 / n28 sub-bands, SM8650's older cards or
+the partition backup; those are the Android app's.
+
+```sh
+./gradlew :desktop:run                      # the window; needs JDK 25
+./gradlew :desktop:run --args="ports"       # what is plugged in: DIAG interfaces, serial ports, adb's phones
+./gradlew :desktop:run --args="scan"        # the RF card in use, over the DIAG port; --adb before it for a rooted phone
+./gradlew :desktop:packageDmg               # or packageMsi, packageDeb: a package for the system it runs on
+```
+
+`--port` names a port other than the one found: `VID:PID[:interface]`, a serial port (`COM5`, `/dev/ttyUSB0`:
+what Qualcomm's Windows driver and Linux's `option` driver make of the DIAG interface) or `tcp:HOST:PORT`.
+
+What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 0542):
+
+| | |
+|---|---|
+| Both ways to the modem | Read the scan, the pair in place and `/rfc/`; the two ways give the same bytes as the Python tools |
+| Writing | A probe file under `/rfc/` written, read back, synced and removed again, both ways. The window has not written a card's pair to a phone yet |
+| The window | Read this phone through adb: card 0542, 43 cards, and the pair the Android app wrote (783 LTE CA, 530 EN-DC, 2,035 NR-CA) |
+| Without root | The DIAG interface was switched on with root for the test (`setprop sys.usb.config diag,adb`); from there on nothing used root. On this firmware `adb reboot ftm` brought up a screen saying the AT current test had been entered, yet the boot mode still read normal and USB showed no DIAG interface; whether a shell without root can switch it on there was not tried (this phone's shell is root). People report that newer OnePlus 15 firmware no longer enters the mode at all. So whether a phone without root can show its DIAG interface depends on its firmware |
+| Windows, Linux, serial ports | Not tried |
 
 ## Building
 
-JDK 21, the Android SDK with platform 37, and the NDK.
+JDK 21 (JDK 25 for the desktop app), the Android SDK with platform 37, and the NDK.
 
 ```bash
 ./gradlew assembleDebug       # app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest   # RFCARD_FIXTURES=<folder> adds the tests against real cards
+./gradlew test testDebugUnitTest   # core, desktop and the app; RFCARD_FIXTURES=<folder> adds the tests against real cards
 tools/verify-cards.sh PLR110  # every RF card of a firmware as the phone's own, plus a Python sample; see the script
 cd helper && cc -I test/host -DNO_LIBDIAG -o /tmp/helper_test test/helper_test.c && /tmp/helper_test
 ```

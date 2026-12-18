@@ -1,11 +1,10 @@
 package im.hiroki.rfcardstudio.rfcard
 
-import im.hiroki.rfcardstudio.modem.RootShell
-import im.hiroki.rfcardstudio.modem.StudioError
 import java.util.Base64
 
 /**
- * The phone's RF card MBNs, read as root. On the OnePlus 13 (SM8750) the 43 cards are
+ * The phone's RF card MBNs: where they are, how their files are named and which of a card's versions the modem
+ * uses. Reading them off a phone is the caller's (the app as root, the desktop app over adb or from a folder). On the OnePlus 13 (SM8750) the 43 cards are
  * `rf_config_XXXX_0_0.mbn` under [CARD_DIR] in the mounted modem partition (qcom-rfcard-efs-override
  * docs/findings.md §1). Xiaomi's SM8850 phones have the same folder in a partition of its own, mounted elsewhere
  * ([FIRMWARE_ROOTS]). Other phones may keep them in another folder, so a miss there searches both mounts.
@@ -119,16 +118,6 @@ object RfCardPhone {
         return out
     }
 
-    /** The phone's RF card MBNs: card id → path, the version in use where a card has several. Blocking; root. */
-    fun list(): Map<String, String> {
-        val result = RootShell.run(listScript(CARD_DIR, "rf_config_*_0_0*.mbn", "-name 'rf_config_*_0_0*.mbn'"), 30_000)
-        val cards = parseListing(result.out)
-        if (cards.isEmpty()) throw StudioError(StudioError.Kind.NO_CARD_FILES)
-        val several = cards.values.filter { it.size > 1 }.flatten()
-        val read = if (several.isEmpty()) emptyMap() else read(several)
-        return cards.mapValues { (_, paths) -> if (paths.size == 1) paths[0] else pickVersion(paths.associateWith { read.getValue(it) }) }
-    }
-
     /**
      * Where SM8650 (OnePlus 12) keeps its RF cards, below /vendor/firmware_mnt: ELF objects `<hwid>_<x>_<y>.mbn` ([RfCardLegacy]) that the modem
      * fetches over TFTP as `/readonly/firmware/image/modem_pr/so/%lu_%lx_%lx.mbn`.
@@ -147,20 +136,15 @@ object RfCardPhone {
         return out
     }
 
-    /** The phone's legacy RF cards (SM8650): card id → path; empty when it has none. Blocking; root. */
-    fun listLegacy(): Map<String, String> {
-        return parseLegacyListing(RootShell.run(listScript(LEGACY_DIR, "*.mbn", "-path '*/modem_pr/so/*.mbn'"), 30_000).out)
-    }
+    /** The shell script that lists the phone's RF card MBNs, one path a line ([parseListing]). */
+    fun cardListScript(): String = listScript(CARD_DIR, "rf_config_*_0_0*.mbn", "-name 'rf_config_*_0_0*.mbn'")
 
-    /** Reads the MBNs at [paths] (from [list] or [listLegacy]): path → bytes. Blocking; root. */
-    fun read(paths: Collection<String>): Map<String, ByteArray> {
-        if (paths.isEmpty()) return emptyMap()
+    /** The same for the legacy cards of SM8650 ([parseLegacyListing]). */
+    fun legacyListScript(): String = listScript(LEGACY_DIR, "*.mbn", "-path '*/modem_pr/so/*.mbn'")
+
+    /** The shell script that prints the files at [paths] as "path base64" lines ([parseDump]). */
+    fun readScript(paths: Collection<String>): String {
         paths.forEach { require((cardOf(it) != null || RfCardLegacy.cardOf(it) != null) && '\'' !in it) { "not an RF card path: $it" } }
-        val script = paths.joinToString("\n") { "echo \"$it \$(base64 -w0 '$it')\"" }
-        val result = RootShell.run(script, 120_000)
-        val read = parseDump(result.out)
-        val missing = paths.filter { it !in read }
-        if (missing.isNotEmpty()) throw StudioError(StudioError.Kind.NO_CARD_FILES, missing.joinToString(", ") { it.substringAfterLast('/') })
-        return read
+        return paths.joinToString("\n") { "echo \"$it \$(base64 -w0 '$it')\"" }
     }
 }

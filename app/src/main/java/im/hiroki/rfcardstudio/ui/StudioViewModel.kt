@@ -5,6 +5,7 @@ import android.os.Build
 import im.hiroki.rfcardstudio.BuildConfig
 import androidx.lifecycle.AndroidViewModel
 import im.hiroki.rfcardstudio.modem.Chip
+import im.hiroki.rfcardstudio.modem.PhoneCards
 import im.hiroki.rfcardstudio.modem.ModemCrashes
 import im.hiroki.rfcardstudio.modem.ModemHelper
 import im.hiroki.rfcardstudio.modem.ModemRestart
@@ -270,10 +271,10 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         Chip.notQualcomm()?.let { throw StudioError(StudioError.Kind.NOT_QUALCOMM, it) }
         RootShell.require()
         val cards = try {
-            RfCardPhone.list()
+            PhoneCards.list()
         } catch (none: StudioError) {
             if (none.kind != StudioError.Kind.NO_CARD_FILES) throw none
-            val legacy = RfCardPhone.listLegacy()
+            val legacy = PhoneCards.listLegacy()
             if (legacy.isEmpty()) throw none
             lookLegacy(legacy)
             return
@@ -288,7 +289,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
             bytes to card
         }
         val path = cards[card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, card)
-        val dats = RfCardMbn.rfcardDats(RfCardPhone.read(listOf(path)).getValue(path))
+        val dats = RfCardMbn.rfcardDats(PhoneCards.read(listOf(path)).getValue(path))
         fun stock(of: String) = dats.firstOrNull { it.path == of }?.efs ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, of)
         val stockRes = stock(RfCardPhone.resPath(card))
         val stockCmn = stock(RfCardPhone.cmnPath(card))
@@ -343,7 +344,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     private fun subbandSource(card: String, cards: Map<String, String>): SubbandSource? {
         if (subbandTried == card) return subbandSource
-        val files = RfCardPhone.read(cards.values)
+        val files = PhoneCards.read(cards.values)
         val hardware = PhoneHardware.model()
         val found = RfCardSubband.pickDonor(card, cards.mapValues { files.getValue(it.value) })
             ?.let { if (PhoneHardware.china(hardware)) it.without28bPart(PhoneHardware.upperB28ThroughB20(hardware)) else it }
@@ -407,7 +408,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val base = legacy.base ?: return
         val lowerMimo = current.value.options.lowerMimo
         run(Step.BUILDING) {
-            val files = RfCardPhone.read(legacy.cards.values)
+            val files = PhoneCards.read(legacy.cards.values)
             val choice = RfCardLegacy.choose(base, legacy.cards.mapValues { files.getValue(it.value) }, lowerMimo)
             current.update { it.copy(legacy = it.legacy?.copy(choice = choice, shown = choice.merged ?: choice.best, saved = null)) }
         }
@@ -479,8 +480,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val phone = current.value.phone ?: return
         val options = current.value.options
         run(Step.BUILDING) {
-            val paths = RfCardPhone.list()
-            val files = RfCardPhone.read(paths.values)
+            val paths = PhoneCards.list()
+            val files = PhoneCards.read(paths.values)
             val cards = paths.mapValues { files.getValue(it.value) }
             val base = cards[phone.card] ?: throw StudioError(StudioError.Kind.CARD_FILE_MISSING, phone.card)
             val fiveGOnly = if (options.useBuiltInPack && (options.endc || options.nrca)) {
@@ -593,8 +594,8 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
      * calibration in memory. Writes nothing. Returns the report and the two images it was built from.
      */
     private fun inspectSubbands(phone: Phone): Triple<SubbandCheck.Report, ByteArray?, ByteArray?> {
-        val cards = RfCardPhone.list()
-        val files = RfCardPhone.read(cards.values)
+        val cards = PhoneCards.list()
+        val files = PhoneCards.read(cards.values)
         val about = linkedMapOf(
             "model" to Build.MODEL,
             "brand" to Build.BRAND,

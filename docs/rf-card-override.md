@@ -3,7 +3,7 @@
 How RFCard Studio makes the modem read an RF card from its file system (EFS) instead of from its firmware, so a phone
 can advertise LTE CA and EN-DC combos its own card leaves out.
 
-The generator (`app/src/main/java/im/hiroki/rfcardstudio/rfcard/`) is a Kotlin port of
+The generator (`core/src/main/kotlin/im/hiroki/rfcardstudio/rfcard/`) is a Kotlin port of
 [`jason5545/qcom-rfcard-efs-override`](https://github.com/jason5545/qcom-rfcard-efs-override) (GPL-3.0): its
 `tools/res_twca_routes.py`, `tools/res_endc.py` and the helpers they use. Everything below was measured on one phone;
 that repo's `docs/findings.md` has the details.

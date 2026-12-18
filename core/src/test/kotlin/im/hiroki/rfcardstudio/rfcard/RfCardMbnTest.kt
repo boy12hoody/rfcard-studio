@@ -15,7 +15,7 @@ import java.security.MessageDigest
  * out of rf_config_0542_0_0.mbn must be byte for byte what the modem accepts from EFS (its 2026-12-15 run:
  * 132 LTE CA combos stayed, the EFS override loaded). The fixtures are firmware files, not repo material: the
  * folder comes from RFCARD_FIXTURES (system property or environment variable, forwarded by
- * app/build.gradle.kts), and the fixture tests skip when it is not set.
+ * core/build.gradle.kts), and the fixture tests skip when it is not set.
  *
  * Reference: qcom-rfcard-efs-override tools/res_roundtrip.py (its verify() reports zlib_exact, item_exact and
  * segment_exact for all 14 DATs of these cards) and tools/extract_rfcard.py.

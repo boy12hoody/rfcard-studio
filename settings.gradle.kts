@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "rfcard-studio"
-include(":app")
+include(":core", ":app", ":desktop")

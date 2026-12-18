@@ -10,7 +10,7 @@ import java.security.MessageDigest
 /** The combos that come with the app ([FiveGPack]); CardSetVerifyTest with RFCARD_VERIFY_MORE builds with them. */
 class FiveGPackTest {
 
-    private val pack = FiveGPack.parse(File("src/main/assets/${FiveGPack.ASSET}").readText())
+    private val pack = FiveGPack.parse(File("../app/src/main/assets/${FiveGPack.ASSET}").readText())
 
     @Test
     fun everyCardComesOutAsThePythonToolReadsIt() {

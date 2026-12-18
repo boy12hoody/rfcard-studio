@@ -6,24 +6,24 @@ package im.hiroki.rfcardstudio.rfcard
  */
 
 /** Unsigned 16-bit little-endian (struct "<H"). */
-internal fun u16le(data: ByteArray, offset: Int): Int {
+fun u16le(data: ByteArray, offset: Int): Int {
     return (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
 }
 
 /** Unsigned 32-bit little-endian (struct "<I"); Long because the value is unsigned. */
-internal fun u32le(data: ByteArray, offset: Int): Long {
+fun u32le(data: ByteArray, offset: Int): Long {
     return (data[offset].toLong() and 0xFF) or
         ((data[offset + 1].toLong() and 0xFF) shl 8) or
         ((data[offset + 2].toLong() and 0xFF) shl 16) or
         ((data[offset + 3].toLong() and 0xFF) shl 24)
 }
 
-internal fun putU16le(data: ByteArray, offset: Int, value: Int) {
+fun putU16le(data: ByteArray, offset: Int, value: Int) {
     data[offset] = (value and 0xFF).toByte()
     data[offset + 1] = ((value shr 8) and 0xFF).toByte()
 }
 
-internal fun putU32le(data: ByteArray, offset: Int, value: Long) {
+fun putU32le(data: ByteArray, offset: Int, value: Long) {
     data[offset] = (value and 0xFF).toByte()
     data[offset + 1] = ((value shr 8) and 0xFF).toByte()
     data[offset + 2] = ((value shr 16) and 0xFF).toByte()

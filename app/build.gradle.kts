@@ -91,6 +91,7 @@ android.sourceSets.getByName("main").assets.srcDir(helperOut.get().asFile)
 tasks.named("preBuild") { dependsOn(buildHelper) }
 
 dependencies {
+    implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -105,12 +106,10 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
-// RF card fixtures (firmware files, not ours to ship): the tests under im.hiroki.rfcardstudio.rfcard read the folder
-// RFCARD_FIXTURES names and skip when it is not set.
 tasks.withType<Test>().configureEach {
+    // RF card fixtures (firmware files, not ours to ship), as in core/build.gradle.kts; SubbandCalTest reads the cards.
     systemProperty("RFCARD_FIXTURES", System.getenv("RFCARD_FIXTURES").orEmpty())
     // SubbandCalTest: one phone's own NV backups and calibration (never in the repo), laid out as its comment says.
     systemProperty("RFCARD_SUBBAND", System.getenv("RFCARD_SUBBAND").orEmpty())
-    // CardSetVerifyTest builds a whole firmware's cards on every core at once.
     maxHeapSize = "4g"
 }

@@ -20,7 +20,7 @@
 # --more DIR adds, for each base, the merged build with DIR's cards (another firmware's) as EN-DC / NR-CA only cards, as
 # the app's "Cards from another phone" switch builds it; Python parity rebuilds those too. It may also be a file of
 # five_g_pack.py, such as the app's own app/src/main/assets/myron-5g.txt.
-# The report goes to app/build/cardset-verify/NAME/ (summary.txt, report.tsv).
+# The report goes to core/build/cardset-verify/NAME/ (summary.txt, report.tsv).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -74,16 +74,16 @@ else
   unpack "$dir/modem.img" "$rf"
 fi
 
-out="$repo/app/build/cardset-verify/$name"
+out="$repo/core/build/cardset-verify/$name"
 rm -rf "$out"
 echo "checking $rf"
 status=0
 (cd "$repo" && RFCARD_VERIFY="$rf" RFCARD_VERIFY_BASES="$bases" RFCARD_VERIFY_OUT="$out" RFCARD_VERIFY_MORE="$more" \
-  ./gradlew -q :app:testDebugUnitTest --tests '*CardSetVerifyTest*' --rerun) >/dev/null 2>&1 || status=$?
+  ./gradlew -q :core:test --tests '*CardSetVerifyTest*' --rerun) >/dev/null 2>&1 || status=$?
 if [ -f "$out/summary.txt" ] || [ -f "$out/legacy-summary.txt" ]; then
   for f in summary.txt legacy-summary.txt; do [ -f "$out/$f" ] && cat "$out/$f"; done
 else
-  echo "the check did not run; see app/build/reports/tests/testDebugUnitTest/index.html" >&2; exit 1
+  echo "the check did not run; see core/build/reports/tests/test/index.html" >&2; exit 1
 fi
 
 # SM8650 legacy cards (modem_pr/so): rebuild the targeted reference and every single build legacy_lte_ca.py accepts.

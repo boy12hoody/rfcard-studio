@@ -16,7 +16,7 @@ import java.util.concurrent.Future
  *     RFCARD_VERIFY=<folder with rf_config_XXXX_0_0.mbn> ./gradlew :app:testDebugUnitTest --tests '*CardSetVerifyTest*'
  *
  * RFCARD_VERIFY_BASES limits the bases (comma separated card ids); RFCARD_VERIFY_OUT names the report folder (default
- * app/build/cardset-verify). Skipped when RFCARD_VERIFY is not set.
+ * core/build/cardset-verify). Skipped when RFCARD_VERIFY is not set.
  *
  * RFCARD_VERIFY_MORE names a folder of cards from another firmware: each base then also gets the merged build with
  * them as EN-DC / NR-CA only cards ([RfCardGenerator.generate] fiveGOnly, by card id, ids the firmware has left out),

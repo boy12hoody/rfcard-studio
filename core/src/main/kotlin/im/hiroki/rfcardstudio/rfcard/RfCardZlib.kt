@@ -10,7 +10,7 @@ import java.util.zip.Inflater
  * (qcom-rfcard-efs-override tools/res_roundtrip.py build_dat and verify): level 6, zlib wrapper, the default
  * window and memory level, so the output is byte for byte what the Python tools produce.
  */
-internal object RfCardZlib {
+object RfCardZlib {
 
     /** Python's `zlib.compress(data, 6)` (res_roundtrip.py build_dat). */
     fun deflate(data: ByteArray): ByteArray {
