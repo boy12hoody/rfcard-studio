@@ -16,7 +16,8 @@ kotlin {
     jvmToolchain(25)
 }
 
-val appVersion = "1.5.0"
+// The Android app's version (app/build.gradle.kts versionName): one release holds both.
+val appVersion = "1.4.5"
 
 sourceSets.main {
     // The built-in 5G pack and the font are the Android app's own files; nothing else of its folders comes along.

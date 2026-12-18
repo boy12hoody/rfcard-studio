@@ -51,6 +51,21 @@ object RfCardNrca {
         return rrc.refs.indices.map { nrcaName(rrc.record(it).first) }
     }
 
+    /**
+     * The power class of an NR-CA record (res_nrca.py power_class): the low three bits of byte 0 of its properties.
+     * 2 or 3 on every record of the OnePlus 13's and 15's cards (2 where a TDD band carries the uplink). 6 is on the
+     * POCO F8 Ultra's alone: always two uplink layers on n41 / n77 / n78, and no band with a TX of its own that meets
+     * it (num_tx_meeting_combo_pc 0), which reads as power class 1.5, two transmitters added up.
+     */
+    fun powerClass(prop: ByteKey): Int = prop.bytes[0].toInt() and 7
+
+    /** The power classes ([powerClass]) the NR-CA records of a decompressed res give; empty for a card without NR-CA. */
+    fun powerClasses(raw: ByteArray): Set<Int> {
+        if (!hasNrca(raw)) return emptySet()
+        val rrc = RfCardEndc.Rrc(field(protobufFields(raw), 7).valueBytes, RfCardEndc.NRCA_RRC)
+        return rrc.refs.indices.mapTo(HashSet()) { powerClass(rrc.record(it).second) }
+    }
+
     /** The sort key of a route row: the band of each component, in row order (res_nrca.py row_band_key). */
     internal fun rowBandKey(row: List<Int>, descriptors: List<ByteKey>, mappings: List<Pair<Int, Int>>): List<Int> =
         row.dropLast(1).map { RfDescriptor.band(descriptors[mappings[it].first].bytes) }
@@ -258,8 +273,12 @@ object RfCardNrca {
     /**
      * The RES [raw] (the base card, possibly with LTE and EN-DC combos added) with the donor's NR-CA combos of
      * [nrBands] (null: every band) the base lacks; with [ulCa] false, records with more than one UL band group are left
-     * out. [stockRaw] is the base card as shipped. Throws [IllegalArgumentException] on a card it cannot read
-     * ([NO_NRCA] / [NO_DONOR_NRCA] when either has no NR-CA table) and [IllegalStateException] when its own checks fail.
+     * out. [stockRaw] is the base card as shipped. With [ownPowerClasses], a donor record of a power class
+     * ([powerClass]) not among them is left out: the generator gives the ones the phone's own cards came to before a
+     * card of another phone ([RfCardGenerator.generate]'s fiveGOnly). The routes of such a record are translated to the
+     * phone's paths; what it says of transmit power is the other phone's amplifiers. Throws [IllegalArgumentException]
+     * on a card it cannot read ([NO_NRCA] / [NO_DONOR_NRCA] when either has no NR-CA table) and
+     * [IllegalStateException] when its own checks fail.
      */
     fun add(
         raw: ByteArray,
@@ -270,6 +289,7 @@ object RfCardNrca {
         ulCa: Boolean = true,
         translators: RfCardEndc.Translators? = null,
         donorCard: String = "",
+        ownPowerClasses: Set<Int>? = null,
     ): Pair<ByteArray, Summary> {
         if (!hasNrca(raw)) throw IllegalArgumentException(NO_NRCA)
         if (!hasNrca(donorRaw)) throw IllegalArgumentException(NO_DONOR_NRCA)
@@ -305,6 +325,10 @@ object RfCardNrca {
             val name = nrcaName(bgs)
             val expression = RfCardEndc.recordExpression(bgs)
             fun drop(reason: String) = dropped.add(RfCardEndc.Dropped(name, k, expression, reason))
+            if (ownPowerClasses != null && powerClass(prop) !in ownPowerClasses) {
+                drop("power class ${powerClass(prop)}, which none of the phone's own cards gives")
+                continue
+            }
             if (bgs.any { bgGet(it, "dl_bw_class") == 0 }) {
                 drop("a band group has no DL (SUL)")
                 continue

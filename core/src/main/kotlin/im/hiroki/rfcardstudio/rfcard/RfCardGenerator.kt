@@ -27,7 +27,11 @@ package im.hiroki.rfcardstudio.rfcard
  *
  * [generate]'s fiveGOnly cards (res_twca_routes.py `--endc-nrca-donor`) give EN-DC and NR-CA combos only, after every
  * donor: no LTE CA comes from them, so the LTE build is the one without them. They may come from another phone's
- * firmware; their rows are translated to the phone card's own resources and checked like any donor's.
+ * firmware; their rows are translated to the phone card's own resources and checked like any donor's. An NR-CA record
+ * of theirs is left out when its power class is one the base card and the donors never give ([RfCardNrca.powerClass]):
+ * the POCO F8 Ultra's cards have records of power class 1.5 (two n41 / n77 / n78 transmitters added up), the OnePlus 13's
+ * and 15's none. 2026-12-18: a China OnePlus 15 (card 0305, one TX path on n41) on China Mobile SA would not connect on
+ * n41, only on n28, with the built-in pack; the build held two such records, n41A-n28A and n41C-n28A.
  */
 object RfCardGenerator {
 
@@ -633,12 +637,18 @@ object RfCardGenerator {
             val endcAfter = RfCardEndc.endcCount(outRaw)
             val reports = ArrayList<Pair<String, RfCardNrca.Summary>>()
             val skipped = LinkedHashMap<String, String>()
-            for ((card, raw) in fiveGDonors) {
+            var ownPowerClasses: Set<Int>? = null
+            for ((index, donor) in fiveGDonors.withIndex()) {
+                val (card, raw) = donor
+                // A fiveGOnly card gives no record of a power class the phone's own cards never give: the ones the
+                // build holds when the first of them is reached.
+                val powerClasses = if (index < donorCards.size) null
+                else ownPowerClasses ?: RfCardNrca.powerClasses(outRaw).also { ownPowerClasses = it }
                 // A donor whose NR-CA step fails leaves only its NR-CA combos out: outRaw stays as it was before it.
                 val built = try {
                     RfCardNrca.add(
                         outRaw, base.raw, raw, cardCmn(base), if (wanted == null) null else RfCardEndc.DEFAULT_NR_BANDS, ulCa,
-                        cache?.endc, card,
+                        cache?.endc, card, powerClasses,
                     )
                 } catch (error: IllegalArgumentException) {
                     skipped[card] = error.message.orEmpty()
