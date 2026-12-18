@@ -18,7 +18,7 @@ import kotlin.system.exitProcess
  *     ports                      what is plugged in: DIAG interfaces, serial ports that look like one, adb's phones
  *     scan                       the RF card in use (reads /rfc/rffe_scan/rffe_scan.dat)
  *     ls PATH | stat PATH | get PATH FILE
- *     probe                      writes a small file under /rfc/, reads it back, and removes it again
+ *     probe [BYTES]              writes a file under /rfc/ (1500 bytes unless told), reads it back, and removes it again
  *     cards FOLDER               with --adb: copies the phone's RF card files to FOLDER
  *
  * Before the command: `--port auto|VID:PID[:IF]|COMn|/dev/ttyUSBn|tcp:HOST:PORT` (default auto), or `--adb [SERIAL]`
@@ -66,7 +66,10 @@ internal object Cli {
                     println("${bytes.size} bytes, sha256 ${sha256(bytes)}")
                     0
                 }
-                "probe" -> withEfs(connection, ::probe)
+                "probe" -> {
+                    val size = rest.removeFirstOrNull()?.let { it.toIntOrNull()?.takeIf { n -> n in 1..PROBE_MOST } ?: return usage() } ?: 1500
+                    withEfs(connection) { probe(it, size) }
+                }
                 "cards" -> {
                     val adb = connection as? Connection.AdbRoot ?: return fail("cards needs --adb")
                     val folder = File(rest.removeFirstOrNull() ?: return usage()).apply { mkdirs() }
@@ -83,8 +86,8 @@ internal object Cli {
     }
 
     /** A write the modem takes and gives back, on a file no card uses; nothing of it stays. */
-    private fun probe(efs: Efs): Int {
-        val content = ByteArray(1500) { (it * 17 + 3).toByte() }
+    private fun probe(efs: Efs, size: Int): Int {
+        val content = ByteArray(size) { (it * 17 + it / 251 + 3).toByte() }
         check(efs.stat(Efs.PROBE_PATH) == null) { "${Efs.PROBE_PATH} is there already" }
         efs.write(Efs.PROBE_PATH, content)
         val back = efs.read(Efs.PROBE_PATH)
@@ -110,12 +113,14 @@ internal object Cli {
         return 0
     }
 
+    /** No card file is larger than this; a probe has no reason to be. */
+    private const val PROBE_MOST = 1 shl 20
     private val COMMANDS = setOf("ports", "scan", "ls", "stat", "get", "probe", "cards")
 
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun usage(): Int {
-        System.err.println("usage: [--port SELECTOR | --adb [SERIAL]] ports | scan | ls PATH | stat PATH | get PATH FILE | probe | cards FOLDER")
+        System.err.println("usage: [--port SELECTOR | --adb [SERIAL]] ports | scan | ls PATH | stat PATH | get PATH FILE | probe [BYTES] | cards FOLDER")
         return 2
     }
 

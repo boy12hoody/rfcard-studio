@@ -106,6 +106,11 @@ another tool. Before it replaces or removes a pair it copies the one in place to
 a change takes effect when you restart the phone. It does not do the B28 / n28 sub-bands, SM8650's older cards or
 the partition backup; those are the Android app's.
 
+The packages are on the [releases page](https://github.com/jason5545/rfcard-studio/releases), under the tags that
+start with `desktop-v`: a DMG for macOS (Apple Silicon, signed with a Developer ID and notarized by Apple), an MSI for
+Windows (x64) and a DEB for Linux (amd64). Each carries adb. The Windows package is not signed: SmartScreen asks
+before it runs the installer («More info», then «Run anyway»). From the source:
+
 ```sh
 ./gradlew :desktop:run                      # the window; needs JDK 25
 ./gradlew :desktop:run --args="ports"       # what is plugged in: DIAG interfaces, serial ports, adb's phones
@@ -130,7 +135,7 @@ What was tried (2026-12-18, macOS, OnePlus 13 CPH2653 on 16.0.10.600, RF card 05
 | | |
 |---|---|
 | Both ways to the modem | Read the scan, the pair in place and `/rfc/`; the two ways give the same bytes as the Python tools |
-| Writing | A probe file under `/rfc/` written, read back, synced and removed again, both ways. The window has not written a card's pair to a phone yet |
+| Writing | A probe file under `/rfc/` written, read back, synced and removed again: 1,500 bytes both ways, and 60,000 bytes (more than a card file) through adb. The window has not written a card's pair to a phone yet |
 | The window | Read this phone through adb: card 0542, 43 cards, and the pair the Android app wrote (783 LTE CA, 530 EN-DC, 2,035 NR-CA) |
 | Without root | The DIAG interface was switched on with root for the test (`setprop sys.usb.config diag,adb`); from there on nothing used root. On this firmware `adb reboot ftm` brought up a screen saying the AT current test had been entered, yet the boot mode still read normal and USB showed no DIAG interface; whether a shell without root can switch it on there was not tried (this phone's shell is root). People report that newer OnePlus 15 firmware no longer enters the mode at all. So whether a phone without root can show its DIAG interface depends on its firmware |
 | Windows, Linux | No phone was tried there. The Desktop workflow builds the package on Windows, macOS and Linux and starts what it built: the program lists the USB interfaces and serial ports, asks adb for its phones and runs the adb that came with it |

@@ -16,7 +16,7 @@ kotlin {
     jvmToolchain(25)
 }
 
-val appVersion = "1.4.4"
+val appVersion = "1.5.0"
 
 sourceSets.main {
     // The built-in 5G pack and the font are the Android app's own files; nothing else of its folders comes along.
