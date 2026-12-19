@@ -276,7 +276,9 @@ object RfCardNrca {
      * out. [stockRaw] is the base card as shipped. With [ownPowerClasses], a donor record of a power class
      * ([powerClass]) not among them is left out: the generator gives the ones the phone's own cards came to before a
      * card of another phone ([RfCardGenerator.generate]'s fiveGOnly). The routes of such a record are translated to the
-     * phone's paths; what it says of transmit power is the other phone's amplifiers. Throws [IllegalArgumentException]
+     * phone's paths; what it says of transmit power is the other phone's amplifiers. With [own]
+     * ([RfCardEndc.own] of the build, its NR-CA records), only records of bands the build has none of, made of its
+     * band groups. Throws [IllegalArgumentException]
      * on a card it cannot read ([NO_NRCA] / [NO_DONOR_NRCA] when either has no NR-CA table) and
      * [IllegalStateException] when its own checks fail.
      */
@@ -290,6 +292,7 @@ object RfCardNrca {
         translators: RfCardEndc.Translators? = null,
         donorCard: String = "",
         ownPowerClasses: Set<Int>? = null,
+        own: RfCardEndc.Own? = null,
     ): Pair<ByteArray, Summary> {
         if (!hasNrca(raw)) throw IllegalArgumentException(NO_NRCA)
         if (!hasNrca(donorRaw)) throw IllegalArgumentException(NO_DONOR_NRCA)
@@ -308,6 +311,7 @@ object RfCardNrca {
         val ki = RfDescriptor.isKi(card.descriptors[0].bytes)
 
         val baseRecords = rrc.refs.indices.map { rrc.record(it) }
+        val fitter = RfCardEndc.Fitter((0 until rrc.bgCount).map(rrc::bg))
         val stockRecords = stockRrc.refs.indices.map { stockRrc.record(it) }
         val taken = baseRecords.map { recordKey(it.first, it.second) }.toHashSet()
         val donorRuns = runsOf(donor)
@@ -322,11 +326,16 @@ object RfCardNrca {
             if (!ulCa && uls.size > 1) continue
             val key = recordKey(bgs, prop)
             if (key in taken) continue
+            if (own != null && own.refuses(bgs)) continue
             val name = nrcaName(bgs)
             val expression = RfCardEndc.recordExpression(bgs)
             fun drop(reason: String) = dropped.add(RfCardEndc.Dropped(name, k, expression, reason))
             if (ownPowerClasses != null && powerClass(prop) !in ownPowerClasses) {
                 drop("power class ${powerClass(prop)}, which none of the phone's own cards gives")
+                continue
+            }
+            if (own != null && own.refusesGroups(bgs, fitter)) {
+                drop(RfCardEndc.NOT_OWN_GROUP)
                 continue
             }
             if (bgs.any { bgGet(it, "dl_bw_class") == 0 }) {
@@ -420,19 +429,8 @@ object RfCardNrca {
         val segments = LinkedHashMap<Int, MutableList<List<Int>>>()
         rrc.segments.forEach { (n, t) -> segments[n] = t.toMutableList() }
         val refs = rrc.refs.toMutableList()
-        val baseBgs = HashMap<Pair<Int, Int>, MutableList<ByteKey>>()
-        bgList.take(rrc.bgCount).forEach { baseBgs.getOrPut(bgGet(it, "tech") to bgGet(it, "band")) { mutableListOf() }.add(it) }
         for (plan in planned) {
-            val newBgs = plan.bgs.map { original ->
-                var bg = original
-                val same = baseBgs[bgGet(bg, "tech") to bgGet(bg, "band")].orEmpty()
-                val pick = same.filter { (bgGet(it, "ul_bw_class") > 0) == (bgGet(bg, "ul_bw_class") > 0) }.ifEmpty { same }
-                if (pick.isNotEmpty()) {
-                    bg = bgSet(bg, "ul_qam_cap_index", bgGet(pick[0], "ul_qam_cap_index"))
-                    bg = bgSet(bg, "num_tx_meeting_combo_pc", bgGet(pick[0], "num_tx_meeting_combo_pc"))
-                }
-                bg
-            }
+            val newBgs = plan.bgs.map(fitter::fit)
             plan.newBgs = newBgs
             val ids = newBgs.map { indexOf(bgList, bgLookup, it) }
             val ref = referenceProperty(plan.bgs, stockRecords).bytes

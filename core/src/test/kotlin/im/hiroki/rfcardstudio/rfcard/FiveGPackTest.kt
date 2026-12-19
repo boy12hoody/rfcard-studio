@@ -1,8 +1,10 @@
 package im.hiroki.rfcardstudio.rfcard
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
@@ -33,6 +35,43 @@ class FiveGPackTest {
             assertEquals(card, RfCardEndc.endcCount(raw), RfCardEndc.recordNames(raw).size)
             assertTrue(card, RfCardNrca.nrcaCount(raw) > 0)
         }
+    }
+
+    /**
+     * With fiveGNewBandsOnly (the baseline of the app's test of the built-in combos) the pack leaves what the phone's own cards give as it
+     * is: every record and band group of the build without it stands, in order, with no band group more, and a record
+     * it adds is of bands that build has no record of. The OnePlus 13's 0542 with three of its donors, as the fixture
+     * tests build it.
+     */
+    @Test
+    fun withAChinaSimTheyAddOnlyBandsThePhonesCardsDoNotCombine() {
+        val configured = System.getenv("RFCARD_FIXTURES").orEmpty().trim()
+        assumeTrue("RFCARD_FIXTURES is not set; the rfcard fixture tests skip", configured.isNotEmpty())
+        fun card(id: String) = File(configured, "mbn-all/rf_config_${id}_0_0.mbn").readBytes()
+        val donors = listOf("0850", "0550", "0680").map { it to card(it) }
+        fun build(fiveGOnly: List<Pair<String, ByteArray>>, newBandsOnly: Boolean = false) = RfCardGenerator.generate(
+            card("0542"), donors, null, ulCa = true, lowerMimo = true, endc = true, nrca = true,
+            fiveGOnly = fiveGOnly, fiveGNewBandsOnly = newBandsOnly,
+        ).also { assertTrue(it.rejections.toString(), it.accepted) }
+        val more = pack.cards().toList()
+        val without = build(emptyList())
+        val whole = build(more)
+        val new = build(more, newBandsOnly = true)
+        assertArrayEquals("the switch alone, without a card of another phone, changes nothing", without.efsRes, build(emptyList(), newBandsOnly = true).efsRes)
+        for (nrca in listOf(false, true)) {
+            val numbers = if (nrca) RfCardEndc.NRCA_RRC else RfCardEndc.ENDC_RRC
+            fun records(raw: ByteArray) = RfCardEndc.Rrc(field(protobufFields(raw), 7).valueBytes, numbers).let { rrc -> rrc.refs.indices.map(rrc::record) }
+            val before = RfCardEndc.own(without.raw!!, nrca)
+            val old = records(without.raw!!)
+            val kept = records(new.raw!!)
+            assertEquals("the phone's own records stand", old, kept.take(old.size))
+            assertEquals("no band group more", before.groups, RfCardEndc.own(new.raw!!, nrca).groups)
+            val added = kept.drop(old.size)
+            assertTrue("a record of bands the phone's cards combine", added.none { RfCardEndc.bandSet(it.first) in before.bandSets })
+            assertTrue("fewer than the whole pack gives", added.size < records(whole.raw!!).size - old.size)
+            if (!nrca) assertTrue("the pack has EN-DC of bands 0542's cards do not combine", added.isNotEmpty())
+        }
+        assertTrue("the whole pack brings band groups of its own", RfCardEndc.own(whole.raw!!).groups.size > RfCardEndc.own(without.raw!!).groups.size)
     }
 
     @Test

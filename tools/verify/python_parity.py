@@ -38,13 +38,18 @@ def card_file(rf, card):
     return str(max(files, key=lambda f: (combos(f), f.name)))
 
 
-def python_build(tools, rf, base, donors, work, more=(), more_dir=None):
-    out = Path(work) / f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}{'-more' if more else ''}"
+def python_build(tools, rf, base, donors, work, more=(), more_dir=None, new_only=False, whole=()):
+    out = Path(work) / (f"{base}-{'-'.join(donors) if len(donors) < 4 else f'merged{len(donors)}'}{'-more' if more else ''}"
+                        f"{'-new' if new_only else ''}{'-some' if whole else ''}")
     path = lambda c: card_file(rf, c)
     cmd = [sys.executable, str(Path(tools) / "res_twca_routes.py"), path(base), *map(path, donors),
            "--output-dir", str(out), "--targets", *TARGETS, *FLAGS]
     if more:
         cmd += ["--endc-nrca-donor", *([more_dir] if os.path.isfile(more_dir) else (card_file(more_dir, c) for c in more))]
+        if new_only:
+            cmd.append("--donor-new-bands-only")
+        if whole:
+            cmd += ["--donor-whole-bands", *whole]
     r = subprocess.run(cmd, capture_output=True, text=True)
     summary = out / "summary.json"
     if r.returncode or not summary.is_file():
@@ -89,7 +94,17 @@ def main():
         if plus and args.more:
             order, more = plus["note"].removeprefix("order ").split("; more ")
             jobs.append((b, order.split(","), plus["efs_sha256"], "merged+more", more.split(",")))
-        singles = sorted((r for r in mine if r["status"] == "accepted" and r["donor"] not in ("merged", "merged+more")),
+        new = next((r for r in mine if r["donor"] == "merged+new" and r["status"] == "accepted"), None)
+        if new and args.more:
+            order, more = new["note"].removeprefix("order ").split("; more ")
+            jobs.append((b, order.split(","), new["efs_sha256"], "merged+new", more.split(",")))
+        some = next((r for r in mine if r["donor"] == "merged+some" and r["status"] == "accepted"), None)
+        if some and args.more:
+            order, more, whole = some["note"].removeprefix("order ").split("; ")[:3]
+            jobs.append((b, order.split(","), some["efs_sha256"], "merged+some", more.removeprefix("more ").split(","),
+                         whole.removeprefix("whole ").split(",")))
+        singles = sorted((r for r in mine if r["status"] == "accepted"
+                          and r["donor"] not in ("merged", "merged+more", "merged+new", "merged+some")),
                          key=lambda r: int(r["rank"]))
         for r in singles if args.singles else singles[:1]:
             jobs.append((b, [r["donor"]], r["efs_sha256"], f"single {r['donor']} (rank {r['rank']})"))
@@ -97,8 +112,9 @@ def main():
 
     same = diff = 0
     with tempfile.TemporaryDirectory() as work, cf.ProcessPoolExecutor(os.cpu_count()) as pool:
-        # A job is (base, donors, app sha, what[, more cards]).
-        futs = {pool.submit(python_build, args.tools, args.rf, j[0], j[1], work, j[4] if len(j) > 4 else (), args.more):
+        # A job is (base, donors, app sha, what[, more cards[, band sets given back whole]]).
+        futs = {pool.submit(python_build, args.tools, args.rf, j[0], j[1], work, j[4] if len(j) > 4 else (), args.more,
+                            j[3] in ("merged+new", "merged+some"), j[5] if len(j) > 5 else ()):
                 (j[0], j[3], j[2]) for j in jobs}
         for fut in cf.as_completed(futs):
             b, what, sha = futs[fut]

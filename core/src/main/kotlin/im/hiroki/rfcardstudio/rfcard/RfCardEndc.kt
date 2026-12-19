@@ -1084,6 +1084,83 @@ object RfCardEndc {
 
     private const val ALREADY_THERE = "lowered to a sub-variant that is already there"
 
+    /** res_endc.py NOT_OWN_GROUP: [Own]'s refusal of a record with a band group the build does not have. */
+    internal const val NOT_OWN_GROUP = "a band group none of the phone's own cards gives"
+
+    /**
+     * What a build holds of its own (res_endc.py own_combos): the band sets ([bandSet]) of its EN-DC records (of its
+     * NR-CA records, read with [NRCA_RRC]) and its band groups (7.1). Given to [add] or [RfCardNrca.add], a donor
+     * record goes in only when the build has no record of its bands and every band group of it is one the build has:
+     * no record of bands the phone's own cards combine is added to, and no band comes to be used in a way they do not
+     * use it. [RfCardGenerator.generate] gives the build before a card of another phone (fiveGNewBandsOnly). It is
+     * about every band set but those in [whole], or, when [held] is given, about those in it alone; of any other
+     * every record goes in as without this. [FiveGAddBack] gives band sets back that way, some at a time, and what its
+     * test found the modem could not run stays held.
+     */
+    class Own internal constructor(
+        val bandSets: Set<Set<Pair<Int, Int>>>,
+        val groups: Set<ByteKey>,
+        val whole: Set<Set<Pair<Int, Int>>> = emptySet(),
+        val held: Set<Set<Pair<Int, Int>>>? = null,
+    ) {
+        /** res_endc.py own_limits. */
+        private fun limits(bands: Set<Pair<Int, Int>>): Boolean = if (held != null) bands in held else bands !in whole
+
+        /** res_endc.py own_refuses: [bgs] are kept out for their bands alone. */
+        internal fun refuses(bgs: List<ByteKey>): Boolean = bandSet(bgs).let { limits(it) && it in bandSets }
+
+        /** res_endc.py own_refuses_groups: [bgs] are kept out for a band group the build does not have ([fitter]'s). */
+        internal fun refusesGroups(bgs: List<ByteKey>, fitter: Fitter): Boolean = limits(bandSet(bgs)) && bgs.any { fitter.fit(it) !in groups }
+    }
+
+    /** res_endc.py band_set: the bands of a record, LTE (1) and NR (2) apart, whatever their class, bandwidth and layers. */
+    fun bandSet(bgs: List<ByteKey>): Set<Pair<Int, Int>> = bgs.map { bgGet(it, "tech") to bgGet(it, "band") }.toSet()
+
+    /** res_endc.py band_set_name: a band set as one word, "b3+n41", LTE before NR, each by band. */
+    fun bandSetName(bands: Set<Pair<Int, Int>>): String =
+        bands.sortedWith(compareBy({ it.first }, { it.second })).joinToString("+") { (tech, band) -> "${if (tech == 1) "b" else "n"}$band" }
+
+    /** res_endc.py parse_band_set: [bandSetName]'s word as a band set. */
+    fun parseBandSet(name: String): Set<Pair<Int, Int>> = name.split('+').map { part ->
+        require(part.length > 1 && part[0] in "bn" && part.drop(1).all(Char::isDigit)) { "not a band set: $name" }
+        (if (part[0] == 'b') 1 else 2) to part.drop(1).toInt()
+    }.toSet()
+
+    /** [Own] of the RES [raw]: of its EN-DC records, or with [nrca] of its NR-CA records; [whole] and [held] as [Own]'s. */
+    fun own(
+        raw: ByteArray,
+        nrca: Boolean = false,
+        whole: Set<Set<Pair<Int, Int>>> = emptySet(),
+        held: Set<Set<Pair<Int, Int>>>? = null,
+    ): Own {
+        val rrc = Rrc(field(protobufFields(raw), 7).valueBytes, if (nrca) NRCA_RRC else ENDC_RRC)
+        return Own(rrc.refs.indices.map { bandSet(rrc.record(it).first) }.toSet(), (0 until rrc.bgCount).map(rrc::bg).toSet(), whole, held)
+    }
+
+    /**
+     * res_endc.py fitted_group: a donor's band group as it goes into the base card, whose band groups these are. UL QAM
+     * index and TX count are the base's own for the band (of its first band group of that band with UL as this one has
+     * it, else its first of that band).
+     */
+    internal class Fitter(baseBgs: List<ByteKey>) {
+        private val byBand = HashMap<Pair<Int, Int>, MutableList<ByteKey>>()
+
+        init {
+            baseBgs.forEach { byBand.getOrPut(bgGet(it, "tech") to bgGet(it, "band")) { mutableListOf() }.add(it) }
+        }
+
+        fun fit(original: ByteKey): ByteKey {
+            var bg = original
+            val same = byBand[bgGet(bg, "tech") to bgGet(bg, "band")].orEmpty()
+            val pick = same.filter { (bgGet(it, "ul_bw_class") > 0) == (bgGet(bg, "ul_bw_class") > 0) }.ifEmpty { same }
+            if (pick.isNotEmpty()) {
+                bg = bgSet(bg, "ul_qam_cap_index", bgGet(pick[0], "ul_qam_cap_index"))
+                bg = bgSet(bg, "num_tx_meeting_combo_pc", bgGet(pick[0], "num_tx_meeting_combo_pc"))
+            }
+            return bg
+        }
+    }
+
     /** res_endc.py NO_ENDC / NO_DONOR_ENDC: [add]'s refusal when a card has no EN-DC table at all. */
     const val NO_ENDC = "the base card has no EN-DC combos"
     const val NO_DONOR_ENDC = "the donor card has no EN-DC combos"
@@ -1114,7 +1191,8 @@ object RfCardEndc {
 
     /**
      * The RES [raw] (the base card, possibly with LTE combos added) with the donor's EN-DC combos of the given bands
-     * that the base lacks (res_endc.py add_endc); [lteBands] / [nrBands] null take every band. [stockRaw] is the base card as shipped. Throws
+     * that the base lacks (res_endc.py add_endc); [lteBands] / [nrBands] null take every band. [stockRaw] is the base card as shipped.
+     * With [own], only records of bands the build has none of, made of its band groups ([Own]). Throws
      * [IllegalArgumentException] on a card it cannot read ([NO_ENDC] / [NO_DONOR_ENDC] when either has no EN-DC table:
      * nothing is added to a card that has none) and [IllegalStateException] when its own checks fail.
      */
@@ -1128,6 +1206,7 @@ object RfCardEndc {
         lower: Boolean = false,
         translators: Translators? = null,
         donorCard: String = "",
+        own: Own? = null,
     ): Pair<ByteArray, Summary> {
         if (!hasEndc(raw)) throw IllegalArgumentException(NO_ENDC)
         if (!hasEndc(donorRaw)) throw IllegalArgumentException(NO_DONOR_ENDC)
@@ -1142,6 +1221,7 @@ object RfCardEndc {
         val ki = RfDescriptor.isKi(card.descriptors[0].bytes)
 
         val baseRecords = rrc.refs.indices.map { rrc.record(it) }
+        val fitter = Fitter((0 until rrc.bgCount).map(rrc::bg))
         // With several donors, [raw] already has what the earlier ones added: those records are skipped one by one,
         // while a combo the base card shipped with is left as it is.
         val stockRrc = Rrc(field(protobufFields(stockRaw), 7).valueBytes)
@@ -1164,6 +1244,7 @@ object RfCardEndc {
             val (bgs, prop) = donorRrc.record(k)
             val name = recordName(bgs)
             if (name in baseNames) continue
+            if (own != null && own.refuses(bgs)) continue
             if (!bgs.all { bg -> (if (bgGet(bg, "tech") == 1) lteBands else nrBands)?.contains(bgGet(bg, "band")) ?: true }) continue
             val expression = recordExpression(bgs)
             fun drop(reason: String) = dropped.add(Dropped(name, k, expression, reason))
@@ -1211,6 +1292,10 @@ object RfCardEndc {
                     continue
                 }
                 signature = sortedSignature(newBgs.map(::bgSignature))
+            }
+            if (own != null && own.refusesGroups(newBgs, fitter)) {
+                drop(NOT_OWN_GROUP)
+                continue
             }
             if (signature in baseSigs || signature in addedSigs) {
                 drop(ALREADY_THERE)
@@ -1303,20 +1388,8 @@ object RfCardEndc {
         val segments = LinkedHashMap<Int, MutableList<List<Int>>>()
         rrc.segments.forEach { (n, t) -> segments[n] = t.toMutableList() }
         val refs = rrc.refs.toMutableList()
-        // (tech, band) → the base's band groups of it, in order.
-        val baseBgs = HashMap<Pair<Int, Int>, MutableList<ByteKey>>()
-        bgList.take(rrc.bgCount).forEach { baseBgs.getOrPut(bgGet(it, "tech") to bgGet(it, "band")) { mutableListOf() }.add(it) }
         for (plan in planned) {
-            val ids = plan.bgs.map { original ->
-                var bg = original
-                val same = baseBgs[bgGet(bg, "tech") to bgGet(bg, "band")].orEmpty()
-                val pick = same.filter { (bgGet(it, "ul_bw_class") > 0) == (bgGet(bg, "ul_bw_class") > 0) }.ifEmpty { same }
-                if (pick.isNotEmpty()) {
-                    bg = bgSet(bg, "ul_qam_cap_index", bgGet(pick[0], "ul_qam_cap_index"))
-                    bg = bgSet(bg, "num_tx_meeting_combo_pc", bgGet(pick[0], "num_tx_meeting_combo_pc"))
-                }
-                indexOf(bgList, bgLookup, bg)
-            }
+            val ids = plan.bgs.map { indexOf(bgList, bgLookup, fitter.fit(it)) }
             val ref = referenceProperty(plan.bgs, stockRecords).bytes
             val prop = ByteKey(plan.prop.bytes.copyOfRange(0, 4) + ref.copyOfRange(4, 10) + plan.prop.bytes.copyOfRange(10, 12))
             val propIndex = indexOf(props, propLookup, prop)

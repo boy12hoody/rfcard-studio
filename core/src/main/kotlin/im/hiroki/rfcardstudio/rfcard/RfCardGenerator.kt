@@ -32,6 +32,15 @@ package im.hiroki.rfcardstudio.rfcard
  * the POCO F8 Ultra's cards have records of power class 1.5 (two n41 / n77 / n78 transmitters added up), the OnePlus 13's
  * and 15's none. 2026-12-18: a China OnePlus 15 (card 0305, one TX path on n41) on China Mobile SA would not connect on
  * n41, only on n28, with the built-in pack; the build held two such records, n41A-n28A and n41C-n28A.
+ *
+ * With fiveGNewBandsOnly (res_twca_routes.py `--donor-new-bands-only`) a fiveGOnly card adds only to what the phone's
+ * own cards lack ([RfCardEndc.Own]): records of bands the build before those cards has no record of, made of band
+ * groups it has. Every record and band group of the phone's own cards then stands as it is with nothing beside it.
+ * 2026-12-19: the same OnePlus 15 crashed on n41 (trm_rf_alloc) with the pack on after 1.4.5 too, and not with it off;
+ * of the 233 records the pack gave its 0305, 230 were of bands the phone's own cards combine, with 43 band groups those
+ * cards do not have. What among them it was is not found, so the app asks the phone ([FiveGAddBack]): that build is the
+ * baseline of a test that gives the rest back by halves (fiveGWholeBands), and what the test leaves out stays out of
+ * later builds (fiveGHeldBands).
  */
 object RfCardGenerator {
 
@@ -304,8 +313,11 @@ object RfCardGenerator {
 
     /**
      * [generate] from several [donors] (card id → MBN), the first one first: the later ones only add what is missing.
-     * [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) add EN-DC and NR-CA combos only, after every donor (see
-     * the class).
+     * [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) add EN-DC and NR-CA combos only, after every donor, and
+     * with [fiveGNewBandsOnly] only those of bands the build has none of (see the class), besides every one of the
+     * band sets in [fiveGWholeBands] (res_twca_routes.py `--donor-whole-bands`; [FiveGAddBack]); or, with
+     * [fiveGHeldBands], every one but those of the band sets in it (`--donor-held-bands`), which stay as
+     * fiveGNewBandsOnly has them.
      */
     fun generate(
         baseMbn: ByteArray,
@@ -317,8 +329,13 @@ object RfCardGenerator {
         cache: DonorCache? = null,
         nrca: Boolean = false,
         fiveGOnly: List<Pair<String, ByteArray>> = emptyList(),
+        fiveGNewBandsOnly: Boolean = false,
+        fiveGWholeBands: Set<Set<Pair<Int, Int>>> = emptySet(),
+        fiveGHeldBands: Set<Set<Pair<Int, Int>>>? = null,
     ): Result {
         require(donors.isNotEmpty()) { "no donor card" }
+        require(fiveGNewBandsOnly || fiveGWholeBands.isEmpty() && fiveGHeldBands == null) { "fiveGWholeBands and fiveGHeldBands go with fiveGNewBandsOnly" }
+        require(fiveGWholeBands.isEmpty() || fiveGHeldBands == null) { "fiveGWholeBands or fiveGHeldBands, not both" }
         val base: CardRes
         val donorCards: List<Donor>
         val baseTables: RouteNodeTables
@@ -605,13 +622,20 @@ object RfCardGenerator {
         if (endc) {
             val reports = ArrayList<Pair<String, RfCardEndc.Summary>>()
             val skipped = LinkedHashMap<String, String>()
-            for ((card, raw) in fiveGDonors) {
+            var ownEndc: RfCardEndc.Own? = null
+            for ((index, donor) in fiveGDonors.withIndex()) {
+                val (card, raw) = donor
+                // With fiveGNewBandsOnly a fiveGOnly card adds to what the build holds when the first of them is
+                // reached, and to nothing an earlier one of them gave.
+                if (fiveGNewBandsOnly && index >= donorCards.size && ownEndc == null && RfCardEndc.hasEndc(outRaw)) {
+                    ownEndc = RfCardEndc.own(outRaw, whole = fiveGWholeBands, held = fiveGHeldBands)
+                }
                 // A donor whose EN-DC step fails leaves only its EN-DC combos out: outRaw stays as it was before it.
                 val built = try {
                     val bands = if (wanted == null) null else RfCardEndc.DEFAULT_LTE_BANDS to RfCardEndc.DEFAULT_NR_BANDS
                     RfCardEndc.add(
                         outRaw, base.raw, raw, cardCmn(base), bands?.first, bands?.second, lowerMimo,
-                        cache?.endc, card,
+                        cache?.endc, card, ownEndc,
                     )
                 } catch (error: IllegalArgumentException) {
                     skipped[card] = error.message.orEmpty()
@@ -639,17 +663,21 @@ object RfCardGenerator {
             val reports = ArrayList<Pair<String, RfCardNrca.Summary>>()
             val skipped = LinkedHashMap<String, String>()
             var ownPowerClasses: Set<Int>? = null
+            var ownNrca: RfCardEndc.Own? = null
             for ((index, donor) in fiveGDonors.withIndex()) {
                 val (card, raw) = donor
                 // A fiveGOnly card gives no record of a power class the phone's own cards never give: the ones the
-                // build holds when the first of them is reached.
+                // build holds when the first of them is reached. fiveGNewBandsOnly goes by the same build.
                 val powerClasses = if (index < donorCards.size) null
-                else ownPowerClasses ?: RfCardNrca.powerClasses(outRaw).also { ownPowerClasses = it }
+                else ownPowerClasses ?: RfCardNrca.powerClasses(outRaw).also {
+                    ownPowerClasses = it
+                    if (fiveGNewBandsOnly && RfCardNrca.hasNrca(outRaw)) ownNrca = RfCardEndc.own(outRaw, nrca = true, whole = fiveGWholeBands, held = fiveGHeldBands)
+                }
                 // A donor whose NR-CA step fails leaves only its NR-CA combos out: outRaw stays as it was before it.
                 val built = try {
                     RfCardNrca.add(
                         outRaw, base.raw, raw, cardCmn(base), if (wanted == null) null else RfCardEndc.DEFAULT_NR_BANDS, ulCa,
-                        cache?.endc, card, powerClasses,
+                        cache?.endc, card, powerClasses, ownNrca,
                     )
                 } catch (error: IllegalArgumentException) {
                     skipped[card] = error.message.orEmpty()

@@ -123,6 +123,7 @@ fun StudioScreen(model: StudioViewModel) {
             }
         }
     }
+    AddBackDialogs(state, model)
 }
 
 /** The card and the combos on it: of the preview while there is one, else of what the modem reads now. */

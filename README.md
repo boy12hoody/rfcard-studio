@@ -61,6 +61,7 @@ China hardware on the international ROM (CPH2653). Every version below was check
 - 1.4.5 leaves such combos out. The phone still would not connect on n41, and its modem crashed five times after the write; with the built-in 5G combos off it did not.
 - Every build up to 1.4.8 took only the low byte of a path number. 0305 has 418 paths up to 970, so n41's transmit path 316 was written as 60 (B8's receive path) and n79's receive path 490 as 234 (B3's transmit path): 1,093 such places in the build without the built-in combos. The checks against the phone's hardware looked up the low byte too. 0305 has two n41 transmit paths, on two transmit devices.
 - 1.4.9 reads both bytes. Whether this is what crashed that phone is not confirmed: the build without the built-in combos had the same wrong rows and did not crash, and the crash message (`trm_rf_alloc.cpp:2441`, bands 0x80 0x0 0x0) names one band without saying which. 1.4.9 has not been tried on the China ROM yet.
+- 1.4.10: on China hardware with a China SIM in it, with the built-in 5G combos on, the app offers a test when the modem crashes by itself after a write (and from the settings at any time). With the person's consent it writes a baseline without the combos in question, adds them back by halves, restarts the modem twice for each batch and watches for a crash and for each SIM coming back to its band, then keeps what showed nothing wrong and saves a record that can be sent. Of the 233 combos the built-in ones gave 0305 on 1.4.9, 230 are of bands its own cards combine too, in 64 groups by their bands, and they bring 43 band groups those cards do not have; which of them the modem crashed on is not found, and this is how the app asks the phone. Not run on a phone with a China SIM yet.
 
 0305 on PLK110_17.0.2.301, all 61 cards checked offline:
 
@@ -69,6 +70,7 @@ China hardware on the international ROM (CPH2653). Every version below was check
 | 1.4.2 | 139 → 1097 | 76 → 510 | 113 → 1060 | |
 | 1.4.5 | | | | 569 EN-DC, 1227 NR-CA |
 | 1.4.9 | 139 → 1307 | 76 → 588 | 113 → 1500 | 631 EN-DC, 1690 NR-CA |
+| 1.4.10 | | | | the same; the test starts from 591 EN-DC, 1500 NR-CA |
 
 ### Others
 
@@ -115,6 +117,33 @@ LTE CA uses the phone’s own cards only. From 1.4.5 an NR-CA combo of the other
 transmit power class none of this phone’s cards has. The switch is hidden on the source phone itself and on the OnePlus 16, which
 uses a different route format.
 
+**Testing the built-in 5G combos (1.4.10).** On China hardware with a China SIM in it (an operator code that begins
+with 460), a modem that crashes by itself after a write with the built-in combos brings up an offer to find the
+combos behind it; **Test the built-in 5G combos** in settings asks for the same. Nothing runs without consent, and the
+offer says at length what the test does and costs. The test:
+
+1. writes a baseline: the build with only those built-in combos whose bands the phone's own cards do not combine, made
+   of band groups those cards have, so nothing the phone's own cards give is changed (3 of 233 on the China OnePlus
+   15's 0305, 27 of 415 on the China OnePlus 13's 0542), and restarts the modem twice. If the modem crashes by itself
+   on it, or no SIM registers, there is no baseline: nothing is tried and what was in place before goes back;
+2. gives the rest back by halves, in groups by their bands (64 on 0305, 88 on 0542). For each batch the modem is
+   restarted twice and watched for a crash nobody asked for and for each SIM coming back to the technology and NR band
+   it was on. A batch that passes stays; one that fails is split; a group that fails by itself is left out. A trial that
+   could not be watched decides nothing and is tried once more;
+3. tries each group it left out again by itself, to tell a group that never runs from two that do not go together;
+4. leaves the build of what passed, and saves a record: `report.txt`, `experiment.json` and a README that says how to
+   read them. The app asks whether to send it; it uploads nothing.
+
+With nothing wrong that is four restarts, about five minutes; one bad group among 64 takes some fifteen trials. Each
+restart is about a minute without signal on both SIMs. What the test left out stays out of later builds while the China
+SIM is in. A result means that nothing wrong was seen at that place on that network: the app cannot see whether the
+network used a combo, and a crash that needs a particular cell does not show at home.
+
+Run once, on 12/19, on a China OnePlus 13 (card 0542, Taiwan SIMs, taken for a China SIM by a switch that is not in the
+release): the baseline and then all 88 groups passed in four restarts of 80 s each, and the build left in place was byte
+for byte the one from before the test. The halving, the check of a group by itself and going on after a break have run
+against a simulated phone only.
+
 Since 1.4.1 the app includes a list of combos and routes (`app/src/main/assets/myron-5g.txt`) extracted from xiaomi.eu
 OS3.0.310.0 with [`five_g_pack.py`](https://github.com/jason5545/qcom-rfcard-efs-override/blob/main/tools/five_g_pack.py).
 The output matches builds from the original cards byte for byte. The app translates the routes to the phone’s paths and
@@ -160,7 +189,8 @@ a change takes effect when you restart the phone. It does not do the B28 / n28 s
 the partition backup; those are the Android app's.
 
 The packages are on the [releases page](https://github.com/jason5545/rfcard-studio/releases), from 1.4.5 in the same
-release as the Android app and under its version number: a DMG for macOS (Apple Silicon, signed with a Developer ID and notarized by Apple), an MSI for
+release as the Android app and under its version number (1.4.10 changed nothing in this program and has the Android app
+alone: the packages of 1.4.9 are the latest): a DMG for macOS (Apple Silicon, signed with a Developer ID and notarized by Apple), an MSI for
 Windows (x64) and a DEB for Linux (amd64). Each carries adb. The Windows package is not signed: SmartScreen asks
 before it runs the installer («More info», then «Run anyway»). From the source:
 

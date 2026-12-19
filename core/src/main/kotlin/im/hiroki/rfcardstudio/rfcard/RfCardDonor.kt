@@ -66,7 +66,8 @@ object RfCardDonor {
     /**
      * Builds [base] with each candidate (card id → MBN bytes, the base's own card left out) and ranks the accepted
      * ones as the class says. [scan] is `/rfc/rffe_scan/rffe_scan.dat`, or null when it could not be read
-     * ([scanError] then says why). [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) only add EN-DC and NR-CA combos to the merged build.
+     * ([scanError] then says why). [fiveGOnly] (card id → MBN, or a RES out of a [FiveGPack]) only add EN-DC and NR-CA combos to the merged build,
+     * and with [fiveGNewBandsOnly] only those of bands the build has none of, besides the band sets in [fiveGWholeBands], or all but those in [fiveGHeldBands] ([RfCardGenerator.generate]).
      */
     fun choose(
         baseCard: String,
@@ -80,6 +81,9 @@ object RfCardDonor {
         endc: Boolean = false,
         nrca: Boolean = false,
         fiveGOnly: Map<String, ByteArray> = emptyMap(),
+        fiveGNewBandsOnly: Boolean = false,
+        fiveGWholeBands: Set<Set<Pair<Int, Int>>> = emptySet(),
+        fiveGHeldBands: Set<Set<Pair<Int, Int>>>? = null,
     ): Choice {
         var scanProblem: String? = null
         val phone = if (scan == null) {
@@ -126,7 +130,7 @@ object RfCardDonor {
         val extra = fiveGOnly.toSortedMap().map { it.key to it.value }
         val merged = if (order.isEmpty() || order.size < 2 && extra.isEmpty()) null else {
             val result = RfCardGenerator.generate(
-                base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache, nrca, extra,
+                base, order.map { it.card to candidates.getValue(it.card) }, targets, ulCa, lowerMimo, endc, cache, nrca, extra, fiveGNewBandsOnly, fiveGWholeBands, fiveGHeldBands,
             )
             if (result.accepted) Candidate(MERGED, result, null, null) else null
         }
