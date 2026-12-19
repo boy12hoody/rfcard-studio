@@ -103,6 +103,7 @@ PLK110_17.0.2.301 的 0305，61 張卡離線驗證全部通過：
 台灣大的 9560 實測可用：12/18 手機停在 9560 上，通話、數據都正常；接著邊走邊用，在 9560 的 12 個基地臺之間換手 20 次，每一個都有數據。
 基地臺的隨機接取要放在 28A 元件發得到的位置，目前看到一個基地臺（PCI 429）放得比較高，手機送出去沒有回應。
 國行一加 15 的 28B 經 B20 的接收埠收訊，只當輔助載波（還沒實測）。能放進下半段（28A）的頻點都留在 28A。需要 KernelSU，也要重新啟動手機；做法見 [docs/rf-card-override.md](docs/rf-card-override.md)。
+1.4.11 起，KernelSU 是開機後才載入的（臨時 root），或 bootloader 已上鎖時，不開放這項功能：校正模組要在開機過程中執行。先前裝過的模組仍然可以移除。
 
 **內建 5G 組合。** 在設定開啟「內建 5G 組合」，再按「尋找組合」。選「全部合併」時，App 會先用這支手機的卡，再從 POCO F8 Ultra／Redmi K90 Pro Max 的 34 張卡補上 EN-DC 和 NR-CA 組合。LTE CA 只用這支手機的卡。1.4.5 起，另一支手機的 NR-CA 組合如果宣告了這支手機的卡片都沒有的發射功率等級，就不會加入。
 POCO F8 Ultra／Redmi K90 Pro Max 本身已有這些卡，OnePlus 16 的路由格式不同，這兩款都不會顯示開關。
@@ -134,7 +135,7 @@ App 有繁體中文、简体中文、日本語和 English，沒有要求任何�
 
 電腦版可以尋找組合、顯示組合、寫入並讀回核對、移除覆寫檔，也能把兩個檔案存到電腦給其他工具寫入。取代或移除之前，會先把手機上原有的覆寫檔存一份到電腦。它不會重新啟動任何東西，變更要等你自己重新啟動手機才生效。B28／n28 子頻段、SM8650 的舊式卡片、數據機分割區備份，這三項只有 Android App 有。
 
-安裝檔在 [Releases 頁面](https://github.com/jason5545/rfcard-studio/releases)，1.4.5 起跟 Android App 放在同一個版本、用同一個版本號（1.4.10 沒有改到電腦版，只有 Android App；電腦版最新的安裝檔是 1.4.9 的）：macOS 是 DMG（Apple Silicon，有 Developer ID 簽章並經 Apple 公證），Windows 是 MSI（x64），Linux 是 DEB（amd64），三份都內附 adb。Windows 的安裝檔沒有簽章，執行時 SmartScreen 會先擋下來，按「其他資訊」再按「仍要執行」。從原始碼執行：
+安裝檔在 [Releases 頁面](https://github.com/jason5545/rfcard-studio/releases)，1.4.5 起跟 Android App 放在同一個版本、用同一個版本號（1.4.10 和 1.4.11 沒有改到電腦版，只有 Android App；電腦版最新的安裝檔是 1.4.9 的）：macOS 是 DMG（Apple Silicon，有 Developer ID 簽章並經 Apple 公證），Windows 是 MSI（x64），Linux 是 DEB（amd64），三份都內附 adb。Windows 的安裝檔沒有簽章，執行時 SmartScreen 會先擋下來，按「其他資訊」再按「仍要執行」。從原始碼執行：
 
 ```sh
 ./gradlew :desktop:run                      # 開啟視窗，需要 JDK 25

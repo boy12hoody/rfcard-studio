@@ -75,8 +75,13 @@ class Subband(
      * sub-bands come as a secondary carrier only, with that half's channels kept from being the main one ([UpperB28]).
      */
     val secondaryOnly: Boolean = false,
+    /**
+     * Root is not there while the phone starts ([PhoneHardware.bar]): nothing of the sub-bands is offered, and a
+     * module from before can only be removed.
+     */
+    val bar: PhoneHardware.Bar? = null,
 ) {
-    val active get() = unsupported == null && module?.state == NvbkModule.State.ACTIVE
+    val active get() = unsupported == null && bar == null && module?.state == NvbkModule.State.ACTIVE
 }
 
 /** A sub-band compatibility check ([SubbandCheck]), its JSON, and where that was saved. */
@@ -450,6 +455,15 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val hardware = PhoneHardware.model()
         val verified = PhoneHardware.subbandVerifiedHere()
         if (PhoneHardware.project() == null && RootShell.run("[ -e /dev/block/bootdevice/by-name/oplusdycnvbk ]").code != 0) return null
+        PhoneHardware.bar(RootShell.run(PhoneHardware.BAR_PROBE).out)?.let { bar ->
+            // What is told of a module is only whether one is there, for it to be removed.
+            val module = if (NvbkModule.unsupported() == null) runCatching { NvbkModule.status(app) { null } }.getOrNull() else null
+            val source = runCatching { subbandSource(card, cards) }.getOrNull()
+            return Subband(
+                null, module, source?.donor, source?.cmn?.twins, source != null && carriesSubbands(cmn, source), verified, hardware,
+                secondaryOnly = PhoneHardware.china(hardware), bar = bar,
+            )
+        }
         NvbkModule.unsupported()?.let { return Subband(it, null, null, null, false, verified, hardware) }
         val source = subbandSource(card, cards)
             ?: return Subband("no other card of this phone splits B28 and n28 in a way card $card can take", null, null, null, false, verified, hardware)
@@ -1142,6 +1156,7 @@ class StudioViewModel(private val app: Application) : AndroidViewModel(app) {
         val phone = current.value.phone ?: return
         run(Step.PREPARING) {
             fun refuse(why: String): Nothing = throw StudioError(StudioError.Kind.SUBBAND, why)
+            phone.subband?.bar?.let { refuse("root is not there while the phone starts ($it)") }
             val (report, dynamic, static) = inspectSubbands(phone)
             val plan = report.plan
             val source = report.source

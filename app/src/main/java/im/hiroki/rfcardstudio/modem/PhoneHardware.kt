@@ -63,6 +63,35 @@ object PhoneHardware {
      */
     fun subbandVerifiedHere(): Boolean = !actsUntried() && subbandVerified(model())
 
+    /**
+     * Why root is not there while the phone starts, where the calibration module has to act: KernelSU was loaded after
+     * the start (its late-load mode, a temporary root), or the bootloader is locked, where root can only have come
+     * after the start or around the boot chain, and a phone that then fails to start takes nothing from fastboot.
+     */
+    enum class Bar { LATE_LOAD, LOCKED }
+
+    /**
+     * Prints what the bootloader told the kernel, and what KernelSU says of itself; run as root. The properties are not
+     * asked: modules that hide root set them to a locked phone's (an unlocked OnePlus 13 said green, locked and 1 while
+     * /proc/bootconfig said orange and unlocked, 2026-12-19).
+     */
+    const val BAR_PROBE = "cat /proc/bootconfig /proc/cmdline 2>/dev/null; echo; /data/adb/ksud debug info 2>/dev/null; true"
+
+    /** What [out] of [BAR_PROBE] shows (null: not run); null when root is there from the start as far as it tells. */
+    fun bar(out: String?): Bar? {
+        val text = out.orEmpty()
+        // ksud's `debug info`: "late_load: true", "runtime_mode: late-load" (built-in and lkm are there from the start).
+        if (Regex("(?m)^\\s*(late_load:\\s*true|runtime_mode:\\s*late-load)\\s*$").containsMatchIn(text)) return Bar.LATE_LOAD
+        // bootconfig writes `key = "value"`, the command line `key=value`.
+        fun said(key: String) = Regex("(?<![\\w.])" + Regex.escape(key) + "\\s*=\\s*\"?([A-Za-z]+)").find(text)?.groupValues?.get(1)?.lowercase()
+        val locked = when (said("androidboot.vbmeta.device_state")) {
+            "locked" -> true
+            null -> said("androidboot.verifiedbootstate") == "green"
+            else -> false
+        }
+        return if (locked) Bar.LOCKED else null
+    }
+
     /** A debug build takes the phone for an untried one, without the module, while `debug.rfcard.subband_check` is 1 (setprop). */
     fun actsUntried() = BuildConfig.DEBUG && property("debug.rfcard.subband_check") == "1"
 

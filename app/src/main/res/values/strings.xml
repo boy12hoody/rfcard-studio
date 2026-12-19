@@ -167,6 +167,8 @@
     <string name="subband_title">B28 / n28 sub-bands</string>
     <string name="subband_note">Some cards split B28 and n28 into two halves, each with its own antenna settings. The new paths that split needs RF calibration: this app builds it from the phone\'s own NV backups, and a KernelSU module gives it to the modem at every start. No partition is changed.</string>
     <string name="subband_unsupported">Not available on this phone: %1$s</string>
+    <string name="subband_bar_late_load">KernelSU was loaded after the phone started (a temporary root). The calibration module has to run while the phone starts, so it would never act here, and this is not offered.</string>
+    <string name="subband_bar_locked">The bootloader is locked. The calibration module has to run while the phone starts, and nothing can be flashed from fastboot to a locked phone that fails to start, so this is not offered.</string>
     <string name="subband_none">The split comes from card %1$s. Install the calibration first, then restart the phone.</string>
     <string name="subband_install">Install the calibration</string>
     <string name="subband_pending">The calibration module is installed. Restart the phone for the modem to load it.</string>

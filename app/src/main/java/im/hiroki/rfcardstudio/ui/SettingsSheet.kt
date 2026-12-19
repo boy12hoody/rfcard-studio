@@ -45,6 +45,7 @@ import im.hiroki.rfcardstudio.rfcard.FiveGPack
 import im.hiroki.rfcardstudio.rfcard.RfCardDonor
 import im.hiroki.rfcardstudio.rfcard.RfCardEndc
 import im.hiroki.rfcardstudio.rfcard.RfCardNrca
+import im.hiroki.rfcardstudio.modem.PhoneHardware
 import im.hiroki.rfcardstudio.nvbk.NvbkModule
 import im.hiroki.rfcardstudio.rfcard.RfCardInspect.InPlace
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -103,6 +104,19 @@ private fun SubBands(subband: Subband, state: UiState, idle: Boolean, model: Stu
     val options = state.options
     val check = state.subbandCheck
     Quiet(stringResource(if (subband.secondaryOnly) R.string.upper_note else R.string.subband_note))
+    // Root that is not there while the phone starts: nothing is offered, and a module from before can only go.
+    subband.bar?.let { bar ->
+        Quiet(stringResource(if (bar == PhoneHardware.Bar.LATE_LOAD) R.string.subband_bar_late_load else R.string.subband_bar_locked))
+        when (subband.module?.state ?: NvbkModule.State.NONE) {
+            NvbkModule.State.NONE -> Unit
+            NvbkModule.State.REMOVING -> Quiet(stringResource(R.string.subband_removing))
+            else -> {
+                if (subband.inPlace) Quiet(stringResource(R.string.subband_remove_first))
+                Outlined(R.string.subband_remove, idle && !subband.inPlace, model::removeSubbands)
+            }
+        }
+        return@Part
+    }
     val named = state.channels?.wanted.orEmpty()
     if (subband.secondaryOnly) {
         if (named.isEmpty()) Quiet(stringResource(R.string.upper_needed))

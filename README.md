@@ -124,6 +124,8 @@ cells 20 times among 12 cells on 9560 with data going through on every one. A ce
 28A's part transmits; one cell seen so far (PCI 429) puts it higher and does not answer. The China OnePlus 15 receives
 28B through band 20's port and uses it as a secondary carrier only (not measured). Channels that fit in the lower half
 (28A) stay there. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
+From 1.4.11 this is not offered where KernelSU was loaded after the phone started (a temporary root) or the bootloader is
+locked: the calibration module has to run while the phone starts. A module installed before can still be removed.
 
 **Built-in 5G combos.** Turn on **Built-in 5G combos** in settings and tap **Find combos**. The **All** build uses
 the phone’s own cards first, then adds EN-DC and NR-CA combos from the 34 cards of the POCO F8 Ultra / Redmi K90 Pro Max.
@@ -203,7 +205,7 @@ a change takes effect when you restart the phone. It does not do the B28 / n28 s
 the partition backup; those are the Android app's.
 
 The packages are on the [releases page](https://github.com/jason5545/rfcard-studio/releases), from 1.4.5 in the same
-release as the Android app and under its version number (1.4.10 changed nothing in this program and has the Android app
+release as the Android app and under its version number (1.4.10 and 1.4.11 changed nothing in this program and have the Android app
 alone: the packages of 1.4.9 are the latest): a DMG for macOS (Apple Silicon, signed with a Developer ID and notarized by Apple), an MSI for
 Windows (x64) and a DEB for Linux (amd64). Each carries adb. The Windows package is not signed: SmartScreen asks
 before it runs the installer («More info», then «Run anyway»). From the source:

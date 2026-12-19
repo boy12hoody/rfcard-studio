@@ -165,6 +165,8 @@
     <string name="subband_title">B28／n28 子频段</string>
     <string name="subband_note">有些卡会把 B28 和 n28 切成上下两半，各自使用不同的天线设置。这种切分的新路径需要 RF 校准：本应用用手机自己的 NV 备份生成，再由 KernelSU 模块在每次开机时交给基带。不会修改任何分区。</string>
     <string name="subband_unsupported">这台手机无法使用：%1$s</string>
+    <string name="subband_bar_late_load">KernelSU 是开机后才加载的（临时 root）。校准模块要在开机过程中运行，这种状态下不会生效，所以不开放这项功能。</string>
+    <string name="subband_bar_locked">这台手机的 Bootloader 已上锁。校准模块要在开机过程中运行，而上锁的手机一旦无法开机，就不能用 fastboot 刷回来，所以不开放这项功能。</string>
     <string name="subband_none">切分取自 %1$s 这张卡。请先安装校准，再重启手机。</string>
     <string name="subband_install">安装校准</string>
     <string name="subband_pending">校准模块已安装，重启手机后基带才会加载。</string>

@@ -165,6 +165,8 @@
     <string name="subband_title">B28／n28 サブバンド</string>
     <string name="subband_note">一部のカードはB28とn28を上下2つに分け、それぞれ別のアンテナ設定を使います。この分割の新しいパスにはRFキャリブレーションが必要です。このアプリが端末自身のNVバックアップから作成し、KernelSUモジュールが起動のたびにモデムへ渡します。パーティションは変更しません。</string>
     <string name="subband_unsupported">この端末では使用できません：%1$s</string>
+    <string name="subband_bar_late_load">KernelSUは端末の起動後に読み込まれています（一時root）。キャリブレーションモジュールは起動中に動く必要があり、この状態では働かないため、この機能は使えません。</string>
+    <string name="subband_bar_locked">ブートローダーがロックされています。キャリブレーションモジュールは起動中に動く必要があり、ロックされた端末は起動しなくなるとfastbootで書き戻せないため、この機能は使えません。</string>
     <string name="subband_none">分割は%1$sのカードから取ります。先にキャリブレーションをインストールしてから、端末を再起動してください。</string>
     <string name="subband_install">キャリブレーションをインストール</string>
     <string name="subband_pending">キャリブレーションモジュールはインストール済みです。端末を再起動するとモデムが読み込みます。</string>
