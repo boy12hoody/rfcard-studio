@@ -16,6 +16,20 @@
 > [!WARNING]
 > 目前實際寫入過兩支手機：OnePlus 13（RF card 0542），以及刷國際版 ROM（CPH2747）的國行 OnePlus 15（卡 0305）。覆寫檔如果有問題，手機可能沒有訊號，要移除後才會恢復；沒有訊號時也能在 App 裡移除。寫入前請先讓 App 備份數據機分割區。網路會不會用到新增的組合，由電信業者決定。
 
+另外照 XDA 發文的老規矩：
+
+```c
+#include <std_disclaimer.h>
+/*
+ * Your warranty is now void.
+ *
+ * I am not responsible for bricked devices, dead SD cards,
+ * thermonuclear war, or you getting fired because the alarm app failed. Please
+ * do some research if you have any concerns about what this app does
+ * before writing with it! YOU are choosing to make these modifications.
+ */
+```
+
 ## 手機
 
 組合數是手機本身的卡做完前 → 後，用 1.4.9 和下面列的韌體產生，不含內建 5G 組合。

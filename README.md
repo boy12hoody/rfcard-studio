@@ -25,6 +25,20 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 > you remove it, which works from the app without signal. Let the app back up the modem partitions first. Whether a
 > network uses the added combos is up to the carrier.
 
+And, as threads on XDA have always opened:
+
+```c
+#include <std_disclaimer.h>
+/*
+ * Your warranty is now void.
+ *
+ * I am not responsible for bricked devices, dead SD cards,
+ * thermonuclear war, or you getting fired because the alarm app failed. Please
+ * do some research if you have any concerns about what this app does
+ * before writing with it! YOU are choosing to make these modifications.
+ */
+```
+
 ## Phones
 
 Counts are the phone's own card before → after, built by 1.4.9 from the firmware named below, without the built-in 5G combos.
