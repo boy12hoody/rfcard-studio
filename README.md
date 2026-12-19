@@ -24,6 +24,9 @@ and lowers a band to two antennas where four do not fit. On a OnePlus 13 (card 0
 > (CPH2747) with card 0305. A bad override can leave the phone without signal until
 > you remove it, which works from the app without signal. Let the app back up the modem partitions first. Whether a
 > network uses the added combos is up to the carrier.
+>
+> On China hardware flashed with the international ROM, do not relock the bootloader: a relocked one no longer reaches
+> fastboot, and if the phone then fails to start, only EDL (9008) is left, which takes an authorised tool.
 
 And, as threads on XDA have always opened:
 
