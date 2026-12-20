@@ -101,6 +101,40 @@ fun resourceReceivers(values: List<Int>): Set<Int> {
     return held
 }
 
+/**
+ * Two carriers of one band share an RX PLL only where the row leaves none free. Of the stock rows of an SM8850
+ * firmware's 60 cards with two LTE bands and one of them twice, all 4,404 give the two carriers a PLL each; with a third
+ * band they share. A OnePlus 15 (0305) whose build had 47 such rows on one PLL crashed within minutes of the write
+ * (2026-12-20): `trm_rf_alloc.cpp:2441: RF alloc returned FALSE for bands: 0x0 0x0 0x41` (B1 + B7) and `0x5` (B1 + B3).
+ * Without these rows it still crashed on B1 + B7, for B7 at four antennas ([ResourceTranslator.options]); whether they
+ * crash a modem by themselves is not known. Rows of a shape (technologies, number of bands) the base card itself shares
+ * in are let through, as some cards do with three carriers of one band.
+ */
+internal class PllSharing {
+    private val stock = HashSet<List<Int>>()
+
+    /** A row of the base card: per component its (technology, band) and its resources, one per carrier. */
+    fun learn(parts: List<Pair<Pair<Int, Int>, List<List<Int>>>>) {
+        if (wastes(parts)) stock.add(shape(parts))
+    }
+
+    fun refuses(parts: List<Pair<Pair<Int, Int>, List<List<Int>>>>): Boolean = wastes(parts) && shape(parts) !in stock
+
+    private fun shape(parts: List<Pair<Pair<Int, Int>, List<List<Int>>>>): List<Int> =
+        parts.map { it.first.first }.sorted() + parts.distinctBy { it.first }.size
+
+    private fun wastes(parts: List<Pair<Pair<Int, Int>, List<List<Int>>>>): Boolean {
+        if (parts.distinctBy { it.first }.size == parts.size) return false
+        val plls = parts.map { (_, resources) -> resources.flatMap(::resourceReceivers).filterTo(HashSet()) { it shr 8 == 1 } }
+        if (plls.flatten().toSet().size >= PLLS) return false
+        return parts.indices.any { i -> (0 until i).any { parts[it].first == parts[i].first && plls[it].any { pll -> pll in plls[i] } } }
+    }
+
+    private companion object {
+        const val PLLS = 3
+    }
+}
+
 /** The sig_paths a resource uses, RX then TX (res_twca_routes.py resource_paths). */
 fun resourcePaths(values: List<Int>): List<Int> = PATH_SLOTS.filter { slotUsed(values, it) }.map { slotPath(values, it) }
 
@@ -194,7 +228,8 @@ class ResourcePick private constructor(val index: Int?, val values: List<Int>?) 
  * plus vote mismatches, then the most top votes and first/tail matches. Paths of different bands in a row must not
  * repeat, nor share an LNA input of the base card's cmn ([lnaPorts]), and two bands must not hold one receiver
  * ([resourceReceivers]) unless the base's own rows pair those two resources; two carriers of one band hold the same
- * receivers and PLL or none in common, as in every stock row. A row is accepted only when every path pair
+ * receivers and PLL or none in common, as in every stock row, and not the same while a PLL is free ([PllSharing]). A row
+ * is accepted only when every path pair
  * between two bands that are not low bands is one the base card's own rows show together. Separate LNA inputs alone
  * are not enough: on 0542, sig_paths 35 and 150 run through the same devices, yet the stock rows use 150 (147 for B1)
  * only next to a high band (B41), and the donor does the same next to B7. A build that took a B7 + B3 pairing on LNA
@@ -227,6 +262,8 @@ class ResourceTranslator(
 
     /** TX path sets of two bands on one tracker output ([trackerPorts]) in a base row. */
     private val sharedTx = HashSet<Pair<Set<Int>, Set<Int>>>()
+
+    private val pllSharing = PllSharing()
 
     private fun txPaths(values: List<Int>): Set<Int> = TX_SLOTS.filter { slotUsed(values, it) }.mapTo(HashSet()) { slotPath(values, it) }
     private fun outputs(tx: Set<Int>): Set<Pair<Int, Int>> = tx.flatMapTo(HashSet()) { baseTrackers[it].orEmpty() }
@@ -267,6 +304,7 @@ class ResourceTranslator(
                 val parts = row.dropLast(1).map { r ->
                     descriptorBand(baseDescriptors[baseMappings[r].first]) to resourcePaths(baseResources[baseMappings[r].second])
                 }
+                pllSharing.learn(row.dropLast(1).mapIndexed { i, r -> (RfCardEndc.LTE_TECH to parts[i].first) to listOf(baseResources[baseMappings[r].second]) })
                 for (i in parts.indices) for (j in i + 1 until parts.size) {
                     if (parts[i].first == parts[j].first) continue
                     for (p in parts[i].second) for (q in parts[j].second) stockPairs.add(pairKey(p, q))
@@ -319,7 +357,11 @@ class ResourceTranslator(
         if (result.none { it.mismatches == 0 }) {
             val values = dv.toMutableList()
             for (k in slots) setSlotPath(values, k, tops.getValue(k))
-            result.add(Option(-1, 0, ResourcePick.new(values), values))
+            // The votes can put two of the base's 2RX sets into one 4RX resource. On 0305 B7's 291, 301 and 661, 663 are
+            // the same two LNA inputs, so that is two antennas named twice: 192 rows of a build had it, none of the
+            // card's own, and the modem crashed on B1 + B7 until they were gone (2026-12-20, trm_rf_alloc.cpp:2441).
+            val inputs = RX_SLOTS.filter { slotUsed(values, it) }.flatMap { baseLna[slotPath(values, it)].orEmpty() }
+            if (inputs.size == inputs.toSet().size) result.add(Option(-1, 0, ResourcePick.new(values), values))
         }
         return result to null
     }
@@ -349,6 +391,7 @@ class ResourceTranslator(
         // either (a later combination wins only when strictly better). The result is the full search's, faster.
         fun visit(depth: Int, unseenMid: Int, unseen: Int, mismatches: Int, score: Int) {
             if (depth == n) {
+                if (pllSharing.refuses(bands.indices.map { (RfCardEndc.LTE_TECH to bands[it]) to listOf(chosen[it]!!.values) })) return
                 val rank = intArrayOf(-unseenMid, -(unseen + mismatches), score)
                 if (bestRank == null || compareRanks(rank, bestRank!!) > 0) {
                     bestRank = rank

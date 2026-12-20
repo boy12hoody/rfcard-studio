@@ -483,6 +483,10 @@ object RfCardEndc {
         /** Transmit path sets of two UL components on one device that a stock row has all the same. */
         private val sharedTx = HashSet<Pair<Set<Int>, Set<Int>>>()
 
+        private val pllSharing = PllSharing()
+
+        private fun byBand(parts: List<Pair<Comp, List<List<Int>>>>) = parts.map { (comp, elements) -> (comp.tech to comp.band) to elements }
+
         /** The base's own resources by (technology, band, RX count, TX count), sorted as Python sorts tuples ([reassign]). */
         val own = HashMap<List<Int>, List<List<Int>>>()
 
@@ -537,6 +541,7 @@ object RfCardEndc {
             for ((number, table) in stock.rows) {
                 for (row in table) {
                     val comps = stock.components(row)
+                    pllSharing.learn(byBand(comps.map { it to it.resources }))
                     for (c in comps) {
                         if (c.contiguous) {
                             if (c.resources.isNotEmpty()) {
@@ -718,6 +723,7 @@ object RfCardEndc {
             for (i in parts.indices) for (j in i + 1 until parts.size) {
                 checkTwo(parts[i].first, parts[i].second, parts[j].first, parts[j].second)?.let { return it }
             }
+            if (pllSharing.refuses(byBand(parts))) return "carriers of one band share a PLL while another is free"
             return null
         }
 
@@ -796,13 +802,14 @@ object RfCardEndc {
 
         /**
          * The first combination in itertools.product order (last component fastest) that passes [check]. Every check is
-         * of one component or of two, so a choice that fails with an earlier one is left with all that would follow it.
+         * of one component or of two, so a choice that fails with an earlier one is left with all that would follow it;
+         * only [PllSharing] looks at the whole row.
          */
         private fun firstPassing(comps: List<Comp>, options: List<List<List<List<Int>>>>): List<List<List<Int>>>? {
             val fitting = comps.indices.map { i -> options[i].filter { checkOne(comps[i], it) == null } }
             val picked = ArrayList<List<List<Int>>>()
             fun search(i: Int): Boolean {
-                if (i == comps.size) return true
+                if (i == comps.size) return !pllSharing.refuses(byBand(comps.zip(picked)))
                 for (choice in fitting[i]) {
                     if ((0 until i).any { checkTwo(comps[it], picked[it], comps[i], choice) != null }) continue
                     picked.add(choice)

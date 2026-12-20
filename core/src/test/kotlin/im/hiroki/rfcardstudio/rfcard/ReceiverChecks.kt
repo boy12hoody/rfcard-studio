@@ -9,10 +9,13 @@ package im.hiroki.rfcardstudio.rfcard
  *   bands (two such rows crash-looped the OnePlus 13's modem, 2026-12-16, trm_rf_alloc.cpp:1696 and
  *   rf_nr5g_scout_cfg.c:1287);
  * - two carriers of one band share some receivers but not all ([RfCardEndc.receiverRelation]);
+ * - they share one while the row leaves a PLL free, in a row of a shape the base card never does it in ([PllSharing]);
  * - the carriers of a contiguous NR component share any receiver, or the component has no resource list;
  * - a resource names a receiver that none of the phone's cards ([phoneCards], the base card alone if left out) does, or two bands with a TX path transmit through one envelope
  *   tracker output of the base's cmn ([baseCmn]) on paths no stock row pairs so (each crashed the OnePlus 13's modem
  *   on 2026-12-17: get_channel_based_rx_alloc, and rf_nr5g_scout_cfg.c:1287 again);
+ * - a resource that is not the base card's own names one LNA input of the base's cmn twice: two antennas taken for four
+ *   (B7 on the OnePlus 15, 2026-12-20);
  * - a path ([slotPath], both bytes) is not one the base card's own rows give that band in that direction: read by its low
  *   byte alone, the OnePlus 15's n41 came out transmitting on 60, B8's receive path, for 316 (2026-12-18).
  *
@@ -31,11 +34,16 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: B
     fun tag(c: RfCardEndc.Comp, v: List<Int>) = "${if (RfDescriptor.tech(c.descriptor.bytes) == 7) "n" else "B"}${c.band} ${v[0]}/${v[1]}"
     fun shares(va: List<Int>, vc: List<Int>) = resourceReceivers(va).any { it in resourceReceivers(vc) }
 
+    val sharing = PllSharing()
+    fun parts(comps: List<RfCardEndc.Comp>) = comps.map { (it.tech to it.band) to it.resources }
+
     val stock = HashSet<Pair<List<Int>, List<Int>>>()
     val base = RfCardEndc.Card(baseRaw)
+    val own = (base.r31 + base.r61).toSet()
     for (table in base.rows.values) {
         for (row in table) {
             val comps = base.components(row)
+            sharing.learn(parts(comps))
             for (c in comps) for (v in c.resources) for ((isTx, path) in slots(v)) ownPaths.getOrPut(Triple(c.tech, c.band, isTx)) { HashSet() }.add(path)
             for (i in comps.indices) for (j in i + 1 until comps.size) {
                 val a = comps[i]
@@ -54,9 +62,16 @@ internal fun receiverClashes(baseRaw: ByteArray, builtRaw: ByteArray, baseCmn: B
     for ((number, table) in built.rows) {
         for ((index, row) in table.withIndex()) {
             val comps = built.components(row)
+            if (sharing.refuses(parts(comps))) {
+                out.add("$number/$index: ${comps.flatMap { c -> c.resources.map { tag(c, it) } }.joinToString(" + ")} share a PLL while another is free")
+            }
             for (c in comps) {
                 if (c.contiguous && c.resources.isEmpty()) out.add("$number/$index: n${c.band} contiguous without a resource list")
                 for (v in c.resources) if (resourceReceivers(v).any { it !in phoneCards }) out.add("$number/$index: ${tag(c, v)} is not a receiver of this phone")
+                for (v in c.resources) if (v !in own) {
+                    val inputs = RfCardEndc.rxPaths(v).flatMap { paths[it]?.lna.orEmpty() }
+                    if (inputs.size != inputs.toSet().size) out.add("$number/$index: ${tag(c, v)} names an LNA input twice")
+                }
                 for (v in c.resources) for ((isTx, path) in slots(v)) {
                     if (path !in ownPaths[Triple(c.tech, c.band, isTx)].orEmpty()) {
                         out.add("$number/$index: ${tag(c, v)} ${if (isTx) "TX" else "RX"} path $path is not one of the card's own for the band")
