@@ -124,7 +124,10 @@ runs LTE's 28B through 28A's own part, receiving and transmitting. By default 28
 keeps off the operator's 28B channels; with **Allow 28B as the main carrier** on, the phone uses them as its main carrier
 too. On Taiwan Mobile's 9560 this works: on 12/18 the phone stayed on it with voice and data, then on the move changed
 cells 20 times among 12 cells on 9560 with data going through on every one. A cell has to put its random access where
-28A's part transmits; one cell seen so far (PCI 429) puts it higher and does not answer. The China OnePlus 15 receives
+28A's part transmits; one cell seen so far (PCI 429) puts it higher and does not answer. That has only come up
+with B28 locked alone, which is a lab test rather than daily use (some 10-20 Mbps). In daily use, 12/18 to 12/20,
+with the switch on and no band locked, the main carrier was B1, B3 or 5G SA, and 9560 was paired with it as a secondary
+at normal signal strength and quality. The China OnePlus 15 receives
 28B through band 20's port and uses it as a secondary carrier only (not measured). Channels that fit in the lower half
 (28A) stay there. It needs KernelSU and a restart of the phone; see [docs/rf-card-override.md](docs/rf-card-override.md).
 From 1.4.11 this is not offered where KernelSU was loaded after the phone started (a temporary root) or the bootloader is
