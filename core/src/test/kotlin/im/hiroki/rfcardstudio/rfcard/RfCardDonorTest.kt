@@ -23,6 +23,16 @@ class RfCardDonorTest {
         const val EVERY_COMBO_SHA256 = "880cae77d9a01c1d681f2a03d1f2ef0e8b7aa2336836a5b70c12e0b468f03e3a"
     }
 
+    @Test
+    fun buildsSideBySideFitTheHeap() {
+        val mb = 1L shl 20
+        assertEquals(2, RfCardDonor.buildThreads(256 * mb, 8))
+        assertEquals(5, RfCardDonor.buildThreads(512 * mb, 8))
+        assertEquals(8, RfCardDonor.buildThreads(4096 * mb, 16))
+        assertEquals(4, RfCardDonor.buildThreads(4096 * mb, 4))
+        assertEquals(1, RfCardDonor.buildThreads(64 * mb, 8))
+    }
+
     private fun fixtures(): Path {
         val configured = (System.getProperty("RFCARD_FIXTURES") ?: System.getenv("RFCARD_FIXTURES"))
             .orEmpty().trim()

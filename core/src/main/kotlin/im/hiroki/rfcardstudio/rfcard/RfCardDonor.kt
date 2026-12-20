@@ -99,11 +99,12 @@ object RfCardDonor {
         }
         // Each candidate is built on its own, so they are built side by side, one per core; the order stays the cards'.
         val cache = RfCardGenerator.DonorCache()
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        val pool = Executors.newFixedThreadPool(buildThreads())
         val tried = try {
             candidates.filterKeys { it != baseCard }.toSortedMap().map { (card, mbn) ->
                 pool.submit(Callable {
                     val result = RfCardGenerator.generate(base, listOf(card to mbn), targets, ulCa, lowerMimo, endc, cache, nrca)
+                    cache.settle(card, result.accepted)
                     var problem: String? = null
                     val rffe = phone?.let {
                         try {
@@ -136,4 +137,15 @@ object RfCardDonor {
         }
         return Choice(accepted.firstOrNull(), accepted + tried.filter { !it.result.accepted }, scanProblem, merged)
     }
+
+    /** A build can hold some 100 MB while it searches (the tests run with 4 GB). */
+    private const val HEAP_PER_BUILD = 96L shl 20
+
+    /**
+     * How many candidates are built side by side: one per core, eight at most, and no more than the heap has room
+     * for. An Android app has 256 MB (512 MB with largeHeap), where eight at once ran out of memory in "Find combos"
+     * (2026-12-20, OutOfMemoryError in the EN-DC search).
+     */
+    internal fun buildThreads(maxHeap: Long = Runtime.getRuntime().maxMemory(), cores: Int = Runtime.getRuntime().availableProcessors()): Int =
+        minOf(cores.toLong(), 8L, maxHeap / HEAP_PER_BUILD).toInt().coerceAtLeast(1)
 }

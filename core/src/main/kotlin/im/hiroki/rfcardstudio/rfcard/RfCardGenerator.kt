@@ -261,6 +261,15 @@ object RfCardGenerator {
     class DonorCache {
         internal val donors = java.util.concurrent.ConcurrentHashMap<Pair<String, List<String>?>, Any>()
         internal val endc = RfCardEndc.Translators()
+
+        /**
+         * The build of [card] alone is over ([RfCardDonor.choose]): a card that was accepted stays for the merged
+         * build, the others are not asked for again and go ([RfCardEndc.Translators.settle]).
+         */
+        internal fun settle(card: String, keep: Boolean) {
+            if (!keep) donors.keys.removeIf { it.first == card }
+            endc.settle(card, keep)
+        }
     }
 
     /** RRC dl_ant at 4 layers → the same class at 2 (res_twca_routes.py LOWER_ANTENNAS): class A 3 → 2, class C 8 → 6. */

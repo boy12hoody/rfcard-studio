@@ -448,6 +448,15 @@ object RfCardEndc {
      */
     class Translators {
         internal val byDonor = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+        /**
+         * A donor's build is over: with [keep] its translator stays for the next build without what only the search
+         * remembered ([Translator.release]), else it goes. On a phone the heap is 256 MB, and the translators of every
+         * card of a firmware, each with all its search had asked, did not fit in it.
+         */
+        internal fun settle(donorCard: String, keep: Boolean) {
+            if (keep) (byDonor[donorCard] as? Translator)?.release() else byDonor.remove(donorCard)
+        }
     }
 
     /**
@@ -686,11 +695,21 @@ object RfCardEndc {
         /** What [checkTwo] said, "" for null: [firstPassing] asks often. */
         private val checked = HashMap<Two, String>()
 
+        /** Each reason [checked] holds, once: the same few sentences come back for thousands of pairs. */
+        private val reasons = HashMap<String, String>()
+
+        /** Forgets what [checkTwo] was asked. The plans stay; a later build asks again what it still needs. */
+        fun release() {
+            checked.clear()
+            reasons.clear()
+        }
+
         /** Null when two components' resources may share a row, else why not. */
         private fun checkTwo(a: Comp, ea: List<List<Int>>, c: Comp, ec: List<List<Int>>): String? =
             checked.getOrPut(Two(Triple(a.tech, a.band, a.ul), ea, Triple(c.tech, c.band, c.ul), ec)) {
                 val same = a.tech == c.tech && a.band == c.band
-                ea.firstNotNullOfOrNull { va -> ec.firstNotNullOfOrNull { vc -> if (same) checkSameBand(a, va, vc) else checkPair(a, va, c, vc) } }.orEmpty()
+                val reason = ea.firstNotNullOfOrNull { va -> ec.firstNotNullOfOrNull { vc -> if (same) checkSameBand(a, va, vc) else checkPair(a, va, c, vc) } }.orEmpty()
+                if (reason.isEmpty()) "" else reasons.getOrPut(reason) { reason }
             }.ifEmpty { null }
 
         /** Null when the row of (component, resources per carrier) passes, else why not. */
